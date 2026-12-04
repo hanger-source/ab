@@ -1181,9 +1181,11 @@ mod tests {
         _guard.remove("XDG_RUNTIME_DIR");
 
         let result = get_socket_dir();
-        assert!(result.to_string_lossy().ends_with(".agent-browser"));
-        assert!(
-            result.to_string_lossy().contains("home") || result.to_string_lossy().contains("Users")
+        assert_eq!(
+            result,
+            dirs::home_dir()
+                .expect("test requires a home directory")
+                .join(".agent-browser")
         );
     }
 

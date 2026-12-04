@@ -34,20 +34,21 @@ For “connect to my Chrome”, select `user` before the first connection:
 const agent = await connect({ provider: { kind: "user" }, timeoutMs: 60_000 });
 ```
 
-The SDK identifies the current user's regular Google Chrome process on macOS, excludes processes using custom user-data directories (including AB's managed profile), and discovers its loopback TCP listener. No profile file access, browser-id, copied login data, extension, or manually supplied address is required. Multiple candidate browsers or listening ports fail explicitly rather than selecting one arbitrarily. The `user` provider uses the external runtime and its target ownership rules; `identity.chrome.source` is `external`.
+The SDK identifies the current user's regular Google Chrome process on macOS and discovers its loopback TCP listener. The packaged native runtime reads the OS argument vector with argument boundaries preserved; the SDK compares canonical directory identities. An absent `--user-data-dir` uses the default directory; explicitly naming that same directory, including a symlink to it, also selects regular Chrome. The presence of `--user-data-dir` or `--no-startup-window` alone does not make Chrome a custom-profile instance. Other user-data directories, including AB's managed profile, are excluded. No profile file contents, browser-id, copied login data, extension, or manually supplied address is required. Multiple candidate browsers or listening ports fail explicitly rather than selecting one arbitrarily. The `user` provider uses the external runtime and its target ownership rules; `identity.chrome.source` is `external`.
 
 Chrome 144+ supports enabling remote debugging in the existing browser at `chrome://inspect/#remote-debugging`. In approval mode, `/json/*` returns 404 by design and the browser WebSocket path is `/devtools/browser`, with no GUID. AB requests that connection once and Chrome displays the permission prompt. Tell the user to approve it; keep waiting on the original JavaScript cell. Do not create duplicate connection attempts while consent is pending. A conventional debugging server is identified by its `/json/version` browser endpoint instead.
 
 Use an outer Tool timeout of at least 90 seconds for the 60-second connection deadline. Connection errors are actionable:
 
-- `user_chrome_not_running`: ask the user to open their regular Chrome; AB does not launch it.
+- `user_chrome_not_running`: no Google Chrome main process was found for the current OS user. Ask the user to open their regular Chrome; AB does not launch it.
+- `user_chrome_profile_excluded`: Chrome is running, but only AB-managed or custom-directory instances were found. Report the excluded pid/directory details. The user may open their regular Chrome; do not close, restart, or reconfigure the running instances.
 - `user_chrome_debugging_disabled`: ask the user to enable the setting at `chrome://inspect/#remote-debugging`, then connect again.
 - `user_chrome_ambiguous`: report the ambiguity; do not choose another browser or port.
-- `user_chrome_discovery_failed`: report the local process/listener/discovery failure from the error.
+- `user_chrome_discovery_failed`: report the local process, argument, directory-identity, or listener inspection failure from the error. An unreadable or ambiguous profile identity must fail explicitly rather than be treated as no running Chrome.
 - `user_chrome_permission_denied`: Chrome rejected the request; the user must allow a subsequent request if they want to connect.
 - `user_chrome_connection_timeout`: check for the pending Chrome permission prompt; do not repeatedly reconnect.
 
-No `user` failure launches or falls back to managed Chrome. Do not restart the user's browser or request full disk access to repair this flow.
+No `user` failure launches or falls back to managed Chrome. If an error contradicts an already-running personal Chrome, report the discovery contradiction and exact error; do not claim the user must remove launch flags or restart from the Dock. Do not restart the user's browser or request full disk access to repair this flow. Tab restoration after a restart is not guaranteed and is not a connection repair step.
 
 ## Explicit endpoint
 

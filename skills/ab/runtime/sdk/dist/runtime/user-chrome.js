@@ -1,55 +1,116 @@
 import { execFile } from "node:child_process";
 import { get } from "node:http";
+import { realpath } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { ABError } from "../errors/index.js";
+import { resolveRuntimeBinary } from "./native.js";
 const exec = promisify(execFile);
 const stage = "sdk.chrome.discover";
 const enableDebugging = "Open chrome://inspect/#remote-debugging in your existing Chrome and enable remote debugging, then connect again. AB will not start another Chrome.";
+async function run(file, args, options, deadline, allowEmpty = false) {
+    options.signal?.throwIfAborted();
+    try {
+        const { stdout } = await exec(file, args, {
+            timeout: Math.max(1, deadline - Date.now()),
+            maxBuffer: 4 * 1024 * 1024,
+            ...(options.signal ? { signal: options.signal } : {}),
+        });
+        return stdout;
+    }
+    catch (error) {
+        options.signal?.throwIfAborted();
+        const result = error;
+        // lsof reports no matching descriptors with exit status 1 and empty output.
+        if (allowEmpty && result.code === 1 && !result.stdout && !result.stderr)
+            return "";
+        throw new ABError({ kind: "user_chrome_discovery_failed", stage,
+            message: `Cannot inspect running Chrome with ${file}. Check that this host permits local process inspection. Do not restart Chrome to bypass discovery.`,
+            details: { tool: file, code: result.code, stderr: result.stderr?.trim().slice(0, 1_024) } });
+    }
+}
+/** @internal Inspect OS argv and directory identity, never profile file contents. */
+export async function inspectChromeProfile(pid, options = {}) {
+    const deadline = Date.now() + (options.timeoutMs ?? 5_000);
+    const binary = await resolveRuntimeBinary();
+    const argv = JSON.parse(await run(binary, ["--process-argv", String(pid)], options, deadline));
+    let userDataDir = null;
+    for (let index = 1; index < argv.length; index++) {
+        const arg = argv[index];
+        if (arg === "--")
+            break;
+        if (arg !== "--user-data-dir" && !arg.startsWith("--user-data-dir="))
+            continue;
+        if (userDataDir !== null)
+            throw failure("user_chrome_discovery_failed", `Chrome pid ${pid} has repeated --user-data-dir switches; its profile identity is ambiguous. Do not restart Chrome to bypass discovery.`);
+        const value = arg === "--user-data-dir" ? argv[++index] : arg.slice("--user-data-dir=".length);
+        if (!value || value.startsWith("--"))
+            throw failure("user_chrome_discovery_failed", `Chrome pid ${pid} has no usable --user-data-dir value.`);
+        userDataDir = value;
+    }
+    if (userDataDir === null)
+        return { kind: "default", userDataDir: null };
+    if (!isAbsolute(userDataDir)) {
+        const cwdOutput = await run("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], options, deadline);
+        const cwd = cwdOutput.split("\n").find((line) => line.startsWith("n/"))?.slice(1);
+        if (!cwd)
+            throw failure("user_chrome_discovery_failed", `Cannot resolve Chrome pid ${pid}'s relative user-data directory.`);
+        userDataDir = resolve(cwd, userDataDir);
+    }
+    try {
+        const [actual, regular] = await Promise.all([
+            realpath(userDataDir),
+            realpath(join(homedir(), "Library", "Application Support", "Google", "Chrome")).catch((error) => {
+                // A never-created regular profile cannot be the existing custom directory.
+                if (error.code === "ENOENT")
+                    return null;
+                throw error;
+            }),
+        ]);
+        return { kind: actual === regular ? "default" : "custom", userDataDir: actual };
+    }
+    catch (error) {
+        options.signal?.throwIfAborted();
+        throw new ABError({ kind: "user_chrome_discovery_failed", stage,
+            message: `Cannot establish the user-data directory identity for Chrome pid ${pid}. Do not restart Chrome or request protected profile access to bypass discovery.`,
+            details: { pid, userDataDir, code: error.code } });
+    }
+}
 /** Resolves the current user's regular Google Chrome, excluding AB/custom profiles. */
 export async function discoverUserChrome(options = {}) {
     if (process.platform !== "darwin") {
         throw failure("user_chrome_unsupported", "Automatic user Chrome connection currently supports macOS.");
     }
     const deadline = Date.now() + (options.timeoutMs ?? 5_000);
-    async function run(file, args, allowEmpty = false) {
-        options.signal?.throwIfAborted();
-        try {
-            const { stdout } = await exec(file, args, {
-                timeout: Math.max(1, deadline - Date.now()),
-                maxBuffer: 4 * 1024 * 1024,
-                ...(options.signal ? { signal: options.signal } : {}),
-            });
-            return stdout;
-        }
-        catch (error) {
-            options.signal?.throwIfAborted();
-            // lsof reports no matching descriptors with exit status 1 and empty output.
-            const result = error;
-            if (allowEmpty && result.code === 1 && !result.stdout && !result.stderr)
-                return "";
-            throw failure("user_chrome_discovery_failed", `Cannot inspect running Chrome with ${file}. Check that this host permits local process inspection.`);
-        }
-    }
-    const processes = await run("/bin/ps", ["-axo", "pid=,uid=,comm="]);
+    const processes = await run("/bin/ps", ["-axo", "pid=,uid=,comm="], options, deadline);
     const candidates = [];
+    const excluded = [];
     for (const line of processes.split("\n")) {
         const match = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
         if (!match || Number(match[2]) !== process.getuid?.()
             || !match[3]?.endsWith("/Google Chrome.app/Contents/MacOS/Google Chrome"))
             continue;
         const pid = Number(match[1]);
-        const command = await run("/bin/ps", ["-ww", "-p", String(pid), "-o", "command="]);
-        if (!/(?:^|\s)--user-data-dir(?:=|\s)/.test(command))
+        const profile = await inspectChromeProfile(pid, { ...options, timeoutMs: Math.max(1, deadline - Date.now()) });
+        if (profile.kind === "default")
             candidates.push(pid);
+        else
+            excluded.push({ pid, userDataDir: profile.userDataDir });
     }
     if (candidates.length === 0) {
-        throw failure("user_chrome_not_running", "Your regular Google Chrome is not running. Open it yourself, then connect again. AB-managed and custom-profile browsers are not selected.");
+        if (excluded.length > 0) {
+            throw new ABError({ kind: "user_chrome_profile_excluded", stage,
+                message: "Google Chrome is running, but only AB-managed or custom user-data directories were found. AB did not select them. Open your regular Chrome if you want to connect to it. Do not restart or reconfigure running Chrome to bypass discovery.",
+                details: { excluded } });
+        }
+        throw failure("user_chrome_not_running", "No Google Chrome main process is running for the current user. Open your regular Chrome yourself, then connect again. AB will not launch it.");
     }
     if (candidates.length !== 1) {
         throw failure("user_chrome_ambiguous", "More than one regular Google Chrome process is running. Keep the intended Chrome instance open and close the other instance before connecting.");
     }
     const pid = candidates[0];
-    const listeners = await run("/usr/sbin/lsof", ["-nP", "-a", "-p", String(pid), "-iTCP", "-sTCP:LISTEN", "-Fn"], true);
+    const listeners = await run("/usr/sbin/lsof", ["-nP", "-a", "-p", String(pid), "-iTCP", "-sTCP:LISTEN", "-Fn"], options, deadline, true);
     const addresses = [...new Set(listeners.split("\n")
             .filter((line) => /^n(?:127\.0\.0\.1|\[::1\]):\d+$/.test(line))
             .map((line) => line.slice(1)))];

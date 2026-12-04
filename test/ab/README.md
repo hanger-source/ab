@@ -29,6 +29,8 @@ Passing this suite is runtime evidence only. It does not replace MiniWoB++, WebA
 
 ## Running personal Chrome
 
+`bun run test:ab:chrome-discovery` exercises native OS argument inspection and profile directory classification using controlled child processes. It checks argument boundaries, custom directories, relative paths, and (when a regular profile exists on the host) explicit default paths and symlink identity. It never starts or reconfigures personal Chrome and runs in `verify:ci`. Temporary directories are retained for diagnosis.
+
 This opt-in experiment uses the packaged Skill client and the current user's existing regular Google Chrome. It never launches Chrome and is separate from the isolated managed-browser suite:
 
 ```bash

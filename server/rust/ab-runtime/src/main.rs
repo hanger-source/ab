@@ -9,6 +9,7 @@ mod elements;
 mod error;
 mod lock;
 mod observation;
+mod process_argv;
 mod resources;
 mod rpc;
 mod selector;
@@ -35,6 +36,27 @@ use uuid::Uuid;
 async fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--build-id")) {
         println!("{}", ab_protocol::BUILD_ID);
+        return;
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--process-argv")) {
+        let result = std::env::args()
+            .nth(2)
+            .and_then(|value| value.parse::<libc::pid_t>().ok())
+            .filter(|pid| *pid > 0)
+            .ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "expected positive pid")
+            })
+            .and_then(process_argv::read);
+        match result {
+            Ok(argv) => println!(
+                "{}",
+                serde_json::to_string(&argv).expect("argv is serializable")
+            ),
+            Err(error) => {
+                eprintln!("cannot inspect process argv: {error}");
+                std::process::exit(1);
+            }
+        }
         return;
     }
     if let Err(error) = run().await {
