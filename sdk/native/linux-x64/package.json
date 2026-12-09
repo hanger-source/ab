@@ -1,0 +1,35 @@
+{
+  "name": "@hanger-source/ab-runtime-linux-x64",
+  "version": "0.3.0-rc.4",
+  "description": "AB native Rust browser runtime for Linux x64",
+  "author": "hanger",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hanger-source/ab.git",
+    "directory": "sdk/native/linux-x64"
+  },
+  "homepage": "https://github.com/hanger-source/ab#readme",
+  "bugs": {
+    "url": "https://github.com/hanger-source/ab/issues"
+  },
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "bin/ab-runtime",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

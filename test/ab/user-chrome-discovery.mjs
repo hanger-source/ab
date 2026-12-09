@@ -2,19 +2,19 @@ import assert from "node:assert/strict";
 import { execFile, fork } from "node:child_process";
 import { once } from "node:events";
 import { access, mkdir, mkdtemp, realpath, symlink } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { inspectChromeProfile } from "../../sdk/ts/dist/runtime/user-chrome.js";
+import { inspectChromeProfile, regularChromeProfileDirectory } from "../../sdk/ts/dist/runtime/user-chrome.js";
 
 // A real OS-process experiment: no personal Chrome is started or reconfigured.
 if (process.argv[2] === "--child") {
   process.send("ready");
   setInterval(() => {}, 60_000);
 } else {
-  assert.equal(process.platform, "darwin");
-  process.env.AB_RUNTIME_BINARY ??= fileURLToPath(new URL("../../sdk/native/darwin-arm64/bin/ab-runtime", import.meta.url));
+  assert.ok(["darwin", "linux"].includes(process.platform));
+  process.env.AB_RUNTIME_BINARY ??= fileURLToPath(new URL(`../../sdk/native/${process.platform}-${process.arch}/bin/ab-runtime`, import.meta.url));
   const exec = promisify(execFile);
   const root = await mkdtemp(join(tmpdir(), "ab-chrome-discovery-"));
   const custom = join(root, "custom profile --with-spaces");
@@ -45,7 +45,7 @@ if (process.argv[2] === "--child") {
   await check([`--user-data-dir=${custom}`, "--no-startup-window"], "custom");
   await check(["--user-data-dir", custom], "custom");
   await check(["--user-data-dir", basename(custom)], "custom", root);
-  const regular = join(homedir(), "Library", "Application Support", "Google", "Chrome");
+  const regular = regularChromeProfileDirectory();
   let hasRegularProfile = true;
   try { await access(regular); } catch (error) {
     if (error.code !== "ENOENT") throw error;
@@ -58,7 +58,7 @@ if (process.argv[2] === "--child") {
     await symlink(await realpath(regular), alias);
     await check([`--user-data-dir=${alias}`], "default");
     await check(["--user-data-dir", basename(regular)], "default", dirname(regular));
-    await check([`--user-data-dir=${resolve(regular, "..", "Chrome")}/`], "default");
+    await check([`--user-data-dir=${resolve(regular)}/`], "default");
   }
   console.log(JSON.stringify({ result: "passed", checked, explicitDefaultProfile: hasRegularProfile ? "passed" : "not present on this host", retainedTemporaryRoot: root }));
 }

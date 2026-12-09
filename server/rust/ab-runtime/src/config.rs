@@ -43,10 +43,18 @@ impl Config {
                 let home = std::env::var_os("HOME").ok_or_else(|| {
                     AbError::new("configuration_error", "config", "HOME is not set")
                 })?;
-                PathBuf::from(home)
-                    .join("Library")
-                    .join("Application Support")
-                    .join("ab")
+                if cfg!(target_os = "linux") {
+                    std::env::var_os("XDG_DATA_HOME")
+                        .filter(|value| !value.is_empty())
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|| PathBuf::from(home).join(".local").join("share"))
+                        .join("ab")
+                } else {
+                    PathBuf::from(home)
+                        .join("Library")
+                        .join("Application Support")
+                        .join("ab")
+                }
             }
         };
 
@@ -80,9 +88,21 @@ impl Config {
                     .map(PathBuf::from)
                     .or(product_config.chrome_path)
                     .unwrap_or_else(|| {
-                        PathBuf::from(
-                            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-                        )
+                        if cfg!(target_os = "linux") {
+                            [
+                                "/usr/bin/google-chrome-stable",
+                                "/usr/bin/google-chrome",
+                                "/opt/google/chrome/chrome",
+                            ]
+                            .into_iter()
+                            .map(PathBuf::from)
+                            .find(|path| path.is_file())
+                            .unwrap_or_else(|| PathBuf::from("/usr/bin/google-chrome"))
+                        } else {
+                            PathBuf::from(
+                                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                            )
+                        }
                     });
                 BrowserProviderConfig::Managed {
                     profile_dir,

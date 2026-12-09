@@ -1,4 +1,4 @@
-//! Read macOS argv without reconstructing argument boundaries from `ps` text.
+//! Read OS argv without reconstructing argument boundaries from `ps` text.
 use std::io;
 
 #[cfg(target_os = "macos")]
@@ -71,10 +71,36 @@ pub fn read(pid: libc::pid_t) -> io::Result<Vec<String>> {
     Ok(argv)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
+pub fn read(pid: libc::pid_t) -> io::Result<Vec<String>> {
+    use std::os::unix::fs::MetadataExt;
+    let directory = std::path::PathBuf::from(format!("/proc/{pid}"));
+    if std::fs::metadata(&directory)?.uid() != unsafe { libc::geteuid() } {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "process belongs to a different user",
+        ));
+    }
+    let bytes = std::fs::read(directory.join("cmdline"))?;
+    let bytes = bytes.strip_suffix(&[0]).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "empty or incomplete process argv",
+        )
+    })?;
+    bytes
+        .split(|byte| *byte == 0)
+        .map(|arg| {
+            String::from_utf8(arg.to_vec())
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        })
+        .collect()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn read(_pid: libc::pid_t) -> io::Result<Vec<String>> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
-        "process argv inspection requires macOS",
+        "process argv inspection is unsupported on this platform",
     ))
 }

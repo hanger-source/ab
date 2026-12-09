@@ -25,18 +25,20 @@ export async function resolveRuntimeBinary(): Promise<string> {
     return configured;
   }
 
-  if (process.platform !== "darwin" || process.arch !== "arm64") {
+  const platform = `${process.platform}-${process.arch}`;
+  if (!["darwin-arm64", "linux-x64"].includes(platform)) {
     throw new Error(
       `ab does not provide a runtime for ${process.platform}-${process.arch}`,
     );
   }
 
+  const packageName = `@hanger-source/ab-runtime-${platform}`;
   let packageJson: string;
   try {
-    packageJson = require.resolve("@hanger-source/ab-runtime-darwin-arm64/package.json");
+    packageJson = require.resolve(`${packageName}/package.json`);
   } catch (cause) {
     throw new Error(
-      "AB native runtime package @hanger-source/ab-runtime-darwin-arm64 is not installed",
+      `AB native runtime package ${packageName} is not installed`,
       { cause },
     );
   }

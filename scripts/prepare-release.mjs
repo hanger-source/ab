@@ -17,17 +17,21 @@ if (process.platform !== "darwin" || process.arch !== "arm64") {
 const rootPackage = await readJson("package.json");
 const sdkPackage = await readJson("sdk/ts/package.json");
 const nativePackage = await readJson("sdk/native/darwin-arm64/package.json");
+const linuxPackage = await readJson("sdk/native/linux-x64/package.json");
 
 rootPackage.version = version;
 sdkPackage.version = version;
 nativePackage.version = version;
+linuxPackage.version = version;
 sdkPackage.optionalDependencies = {
   "@hanger-source/ab-runtime-darwin-arm64": version,
+  "@hanger-source/ab-runtime-linux-x64": version,
 };
 
 await writeJson("package.json", rootPackage);
 await writeJson("sdk/ts/package.json", sdkPackage);
 await writeJson("sdk/native/darwin-arm64/package.json", nativePackage);
+await writeJson("sdk/native/linux-x64/package.json", linuxPackage);
 
 const cargoToml = await readText("Cargo.toml");
 const cargoVersionPattern = /(\[workspace\.package\][\s\S]*?\nversion = ")[^"]+("\n)/;

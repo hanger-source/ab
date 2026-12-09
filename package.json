@@ -33,7 +33,7 @@
     "build:sdk": "cd sdk/ts && bun run build && cd ../.. && bun run package:sdk",
     "package:sdk": "bun scripts/package-sdk.mjs",
     "package:skill": "bun scripts/package-skill.mjs",
-    "package:check": "cd sdk/native/darwin-arm64 && npm pack --dry-run && cd ../../ts && npm pack --dry-run",
+    "package:check": "cd sdk/native/$(node -p \"process.platform + '-' + process.arch\") && npm pack --dry-run && cd ../../ts && npm pack --dry-run",
     "build": "bun run docs:sync && bun run protocol:generate && bun run build:host && bun run package:runtime && bun run build:sdk && bun run package:skill",
     "release:prepare": "node scripts/prepare-release.mjs",
     "release:check": "node scripts/check-release-identity.mjs",

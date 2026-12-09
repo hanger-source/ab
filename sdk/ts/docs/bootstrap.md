@@ -34,7 +34,9 @@ For “connect to my Chrome”, select `user` before the first connection:
 const agent = await connect({ provider: { kind: "user" }, timeoutMs: 60_000 });
 ```
 
-The SDK identifies the current user's regular Google Chrome process on macOS and discovers its loopback TCP listener. The packaged native runtime reads the OS argument vector with argument boundaries preserved; the SDK compares canonical directory identities. An absent `--user-data-dir` uses the default directory; explicitly naming that same directory, including a symlink to it, also selects regular Chrome. The presence of `--user-data-dir` or `--no-startup-window` alone does not make Chrome a custom-profile instance. Other user-data directories, including AB's managed profile, are excluded. No profile file contents, browser-id, copied login data, extension, or manually supplied address is required. Multiple candidate browsers or listening ports fail explicitly rather than selecting one arbitrarily. The `user` provider uses the external runtime and its target ownership rules; `identity.chrome.source` is `external`.
+Linux x64 requires the standard stable Google Chrome installation (/opt/google/chrome/chrome) and the iproute2 `ss` utility for automatic user discovery. Managed Chrome uses the standard Google Chrome launcher and stores AB data under `$XDG_DATA_HOME/ab` (default `~/.local/share/ab`). It retains normal Chrome remote-debugging consent.
+
+The SDK identifies the current user's regular Google Chrome process on macOS and Linux and discovers its loopback TCP listener. The packaged native runtime reads the OS argument vector with argument boundaries preserved; the SDK compares canonical directory identities. An absent `--user-data-dir` uses the default directory; explicitly naming that same directory, including a symlink to it, also selects regular Chrome. The presence of `--user-data-dir` or `--no-startup-window` alone does not make Chrome a custom-profile instance. Other user-data directories, including AB's managed profile, are excluded. No profile file contents, browser-id, copied login data, extension, or manually supplied address is required. Multiple candidate browsers or listening ports fail explicitly rather than selecting one arbitrarily. The `user` provider uses the external runtime and its target ownership rules; `identity.chrome.source` is `external`.
 
 Chrome 144+ supports enabling remote debugging in the existing browser at `chrome://inspect/#remote-debugging`. In approval mode, `/json/*` returns 404 by design and the browser WebSocket path is `/devtools/browser`, with no GUID. AB requests that connection once and Chrome displays the permission prompt. Tell the user to approve it; keep waiting on the original JavaScript cell. Do not create duplicate connection attempts while consent is pending. A conventional debugging server is identified by its `/json/version` browser endpoint instead.
 
@@ -116,7 +118,8 @@ skills/ab/
 └── runtime/
     ├── manifest.json
     ├── sdk/
-    └── native/darwin-arm64/bin/ab-runtime
+    ├── native/darwin-arm64/bin/ab-runtime
+    └── native/linux-x64/bin/ab-runtime
 ```
 
 The manifest, packaged SDK, and native build share one protocol/build identity. Mixing a client from one installation with a native executable from another is unsupported. The public npm package is a separate delivery form; an Agent following this Skill always uses the absolute Skill client even if `ab` is installed in the current project.

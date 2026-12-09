@@ -16,11 +16,11 @@ if (globalThis.process === undefined) {
 const process = nodeProcess;
 
 const platform = `${process.platform}-${process.arch}`;
-if (platform !== "darwin-arm64") {
+if (!["darwin-arm64", "linux-x64"].includes(platform)) {
   throw new Error(`AB Skill runtime does not contain a native build for ${platform}`);
 }
 
-const binaryUrl = new URL("../runtime/native/darwin-arm64/bin/ab-runtime", import.meta.url);
+const binaryUrl = new URL(`../runtime/native/${platform}/bin/ab-runtime`, import.meta.url);
 const binaryPath = fileURLToPath(binaryUrl);
 await access(binaryPath, constants.X_OK).catch((cause) => {
   throw new Error(
@@ -34,7 +34,9 @@ const uid = process.geteuid?.();
 if (uid === undefined) {
   throw new Error("AB Skill runtime requires a Unix user identity");
 }
-const dataDirectory = join(homedir(), "Library", "Application Support", "ab");
+const dataDirectory = process.platform === "linux"
+  ? join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "ab")
+  : join(homedir(), "Library", "Application Support", "ab");
 process.env.AB_RUNTIME_DIR = join(tmpdir(), `ab-${uid}`);
 process.env.AB_DATA_DIR = dataDirectory;
 process.env.AB_PROFILE_DIR = join(dataDirectory, "chrome-profile");

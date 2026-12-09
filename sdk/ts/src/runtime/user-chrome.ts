@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { get } from "node:http";
-import { realpath } from "node:fs/promises";
+import { readlink, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -11,6 +11,12 @@ import { resolveRuntimeBinary } from "./native.js";
 
 const exec = promisify(execFile);
 const stage = "sdk.chrome.discover";
+export function regularChromeProfileDirectory(): string {
+  return process.platform === "linux"
+    ? join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "google-chrome")
+    : join(homedir(), "Library", "Application Support", "Google", "Chrome");
+}
+
 const enableDebugging = "Open chrome://inspect/#remote-debugging in your existing Chrome and enable remote debugging, then connect again. AB will not start another Chrome.";
 
 async function run(file: string, args: string[], options: OperationOptions, deadline: number, allowEmpty = false): Promise<string> {
@@ -50,15 +56,17 @@ export async function inspectChromeProfile(pid: number, options: OperationOption
   }
   if (userDataDir === null) return { kind: "default", userDataDir: null };
   if (!isAbsolute(userDataDir)) {
-    const cwdOutput = await run("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], options, deadline);
-    const cwd = cwdOutput.split("\n").find((line) => line.startsWith("n/"))?.slice(1);
+    const cwd = process.platform === "linux"
+      ? await realpath(`/proc/${pid}/cwd`).catch(() => null)
+      : (await run("/usr/sbin/lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], options, deadline))
+        .split("\n").find((line) => line.startsWith("n/"))?.slice(1);
     if (!cwd) throw failure("user_chrome_discovery_failed", `Cannot resolve Chrome pid ${pid}'s relative user-data directory.`);
     userDataDir = resolve(cwd, userDataDir);
   }
   try {
     const [actual, regular] = await Promise.all([
       realpath(userDataDir),
-      realpath(join(homedir(), "Library", "Application Support", "Google", "Chrome")).catch((error: NodeJS.ErrnoException) => {
+      realpath(regularChromeProfileDirectory()).catch((error: NodeJS.ErrnoException) => {
         // A never-created regular profile cannot be the existing custom directory.
         if (error.code === "ENOENT") return null;
         throw error;
@@ -75,8 +83,8 @@ export async function inspectChromeProfile(pid: number, options: OperationOption
 
 /** Resolves the current user's regular Google Chrome, excluding AB/custom profiles. */
 export async function discoverUserChrome(options: OperationOptions = {}): Promise<ResolvedBrowserProvider> {
-  if (process.platform !== "darwin") {
-    throw failure("user_chrome_unsupported", "Automatic user Chrome connection currently supports macOS.");
+  if (!["darwin", "linux"].includes(process.platform)) {
+    throw failure("user_chrome_unsupported", "Automatic user Chrome connection currently supports macOS and Linux.");
   }
   const deadline = Date.now() + (options.timeoutMs ?? 5_000);
   const processes = await run("/bin/ps", ["-axo", "pid=,uid=,comm="], options, deadline);
@@ -84,9 +92,17 @@ export async function discoverUserChrome(options: OperationOptions = {}): Promis
   const excluded: { pid: number; userDataDir: string | null }[] = [];
   for (const line of processes.split("\n")) {
     const match = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
-    if (!match || Number(match[2]) !== process.getuid?.()
-      || !match[3]?.endsWith("/Google Chrome.app/Contents/MacOS/Google Chrome")) continue;
+    if (!match || Number(match[2]) !== process.getuid?.()) continue;
     const pid = Number(match[1]);
+    if (process.platform === "linux") {
+      if (match[3] !== "chrome") continue;
+      // Match only the stable Google Chrome executable; do not infer identity from argv text.
+      const executable = await readlink(`/proc/${pid}/exe`).catch(() => null);
+      if (executable !== "/opt/google/chrome/chrome") continue;
+      const binary = await resolveRuntimeBinary();
+      const argv: string[] = JSON.parse(await run(binary, ["--process-argv", String(pid)], options, deadline));
+      if (argv.slice(1).some((arg) => arg === "--type" || arg.startsWith("--type="))) continue;
+    } else if (!match[3]?.endsWith("/Google Chrome.app/Contents/MacOS/Google Chrome")) continue;
     const profile = await inspectChromeProfile(pid, { ...options, timeoutMs: Math.max(1, deadline - Date.now()) });
     if (profile.kind === "default") candidates.push(pid);
     else excluded.push({ pid, userDataDir: profile.userDataDir });
@@ -103,10 +119,14 @@ export async function discoverUserChrome(options: OperationOptions = {}): Promis
     throw failure("user_chrome_ambiguous", "More than one regular Google Chrome process is running. Keep the intended Chrome instance open and close the other instance before connecting.");
   }
   const pid = candidates[0]!;
-  const listeners = await run("/usr/sbin/lsof", ["-nP", "-a", "-p", String(pid), "-iTCP", "-sTCP:LISTEN", "-Fn"], options, deadline, true);
-  const addresses = [...new Set(listeners.split("\n")
-    .filter((line) => /^n(?:127\.0\.0\.1|\[::1\]):\d+$/.test(line))
-    .map((line) => line.slice(1)))];
+  const addresses = process.platform === "linux"
+    ? [...new Set((await run("ss", ["-H", "-ltnp"], options, deadline)).split("\n")
+      .filter((line) => new RegExp(`\\bpid=${pid},`).test(line))
+      .map((line) => line.trim().split(/\s+/)[3] ?? "")
+      .filter((address) => /^(?:127\.0\.0\.1|\[::1\]):\d+$/.test(address)))]
+    : [...new Set((await run("/usr/sbin/lsof", ["-nP", "-a", "-p", String(pid), "-iTCP", "-sTCP:LISTEN", "-Fn"], options, deadline, true)).split("\n")
+      .filter((line) => /^n(?:127\.0\.0\.1|\[::1\]):\d+$/.test(line))
+      .map((line) => line.slice(1)))];
   if (addresses.length === 0) throw failure("user_chrome_debugging_disabled", enableDebugging);
   // One port may have both IPv4 and IPv6 sockets; they identify one server.
   const ports = new Set(addresses.map((address) => address.slice(address.lastIndexOf(":") + 1)));

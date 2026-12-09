@@ -31,6 +31,10 @@
       "name": "@hanger-source/ab-runtime-darwin-arm64",
       "version": "0.3.0-rc.4",
     },
+    "sdk/native/linux-x64": {
+      "name": "@hanger-source/ab-runtime-linux-x64",
+      "version": "0.3.0-rc.4",
+    },
     "sdk/ts": {
       "name": "@hanger-source/ab",
       "version": "0.3.0-rc.4",
@@ -40,6 +44,7 @@
       },
       "optionalDependencies": {
         "@hanger-source/ab-runtime-darwin-arm64": "0.3.0-rc.4",
+        "@hanger-source/ab-runtime-linux-x64": "0.3.0-rc.4",
       },
     },
   },
@@ -99,6 +104,8 @@
     "@hanger-source/ab": ["@hanger-source/ab@workspace:sdk/ts"],
 
     "@hanger-source/ab-runtime-darwin-arm64": ["@hanger-source/ab-runtime-darwin-arm64@workspace:sdk/native/darwin-arm64"],
+
+    "@hanger-source/ab-runtime-linux-x64": ["@hanger-source/ab-runtime-linux-x64@workspace:sdk/native/linux-x64"],
 
     "@hono/node-server": ["@hono/node-server@2.1.1", "", { "peerDependencies": { "hono": "^4" } }, "sha512-ELuehkj5VCBdgEw9zs+ivkKwyzzUCSQuE96YmiPvn1ECBoZCczbFXJLeEGMTYjphP6gydh4pHMqEYPVMYUVgQg=="],
 

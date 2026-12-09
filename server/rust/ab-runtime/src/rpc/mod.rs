@@ -990,9 +990,47 @@ fn validate_peer_uid(stream: &UnixStream) -> AbResult<()> {
     Ok(())
 }
 
-#[cfg(not(target_os = "macos"))]
-fn validate_peer_uid(_stream: &UnixStream) -> AbResult<()> {
+#[cfg(target_os = "linux")]
+fn validate_peer_uid(stream: &UnixStream) -> AbResult<()> {
+    let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut credentials as *mut libc::ucred).cast(),
+            &mut length,
+        )
+    };
+    if result != 0 || length as usize != std::mem::size_of::<libc::ucred>() {
+        return Err(AbError::new(
+            "peer_identity_failed",
+            "rpc.peer_identity",
+            "failed to inspect Linux Unix socket peer",
+        ));
+    }
+    let daemon_uid = unsafe { libc::geteuid() };
+    if credentials.uid != daemon_uid {
+        return Err(AbError::new(
+            "peer_identity_mismatch",
+            "rpc.peer_identity",
+            format!(
+                "SDK uid {} does not match daemon uid {daemon_uid}",
+                credentials.uid
+            ),
+        ));
+    }
     Ok(())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn validate_peer_uid(_stream: &UnixStream) -> AbResult<()> {
+    Err(AbError::new(
+        "peer_identity_failed",
+        "rpc.peer_identity",
+        "unsupported platform",
+    ))
 }
 
 fn emit_response(outbound: &Outbound, id: String, outcome: AbResult<Value>) {

@@ -6,7 +6,7 @@ metadata:
   author: hanger
   version: "0.3.0-rc.4"
   repository: https://github.com/hanger-source/ab
-  compatibility: macOS arm64, Node.js 20 or later, and Google Chrome
+  compatibility: macOS arm64 and Linux x64, Node.js 20 or later, and Google Chrome
 ---
 
 # AB browser
@@ -25,7 +25,7 @@ let tabs = await browser.tabs.list();
 
 Before connecting, tell the user that Chrome may ask them to allow remote debugging. Run this in the persistent JavaScript Tool described below, with an outer `timeout_ms` of at least `90_000`. If the cell yields, wait on that same cell; do not start another connection.
 
-AB selects the current user's regular Google Chrome on macOS by its actual user-data directory, including an explicit `--user-data-dir` that resolves to the default directory. AB's dedicated and other custom-directory instances are excluded. It discovers Chrome's own loopback listener and handles both Chrome's approval mode and a conventional remote-debugging server. Chrome 144+ can enable approval mode at `chrome://inspect/#remote-debugging` without restarting Chrome. An HTTP 404 from `/json/version` is expected in approval mode; it does not mean an enterprise proxy blocked Chrome.
+AB selects the current user's regular Google Chrome on macOS and Linux by its actual user-data directory, including an explicit `--user-data-dir` that resolves to the default directory. AB's dedicated and other custom-directory instances are excluded. It discovers Chrome's own loopback listener and handles both Chrome's approval mode and a conventional remote-debugging server. Chrome 144+ can enable approval mode at `chrome://inspect/#remote-debugging` without restarting Chrome. An HTTP 404 from `/json/version` is expected in approval mode; it does not mean an enterprise proxy blocked Chrome.
 
 If AB reports `user_chrome_debugging_disabled`, ask the user to enable remote debugging at that Chrome page, then connect again. If Chrome displays “Allow remote debugging?”, let the user approve the pending connection. A rejection, timeout, unavailable Chrome, excluded profile, or ambiguous browser is a connection failure to report with AB's exact reason. If the error contradicts an already-running personal Chrome, report a discovery problem; do not blame its launch flags or propose restarting it from the Dock. Do not change to managed, restart Chrome, inspect protected profile files, ask for full disk access, or research WebSocket addresses. Read [bootstrap](references/bootstrap.md) for connection errors and explicit endpoint use.
 

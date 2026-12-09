@@ -5,8 +5,10 @@ const root = resolve(import.meta.dirname, "..");
 const skillRuntime = resolve(root, "skills/ab/runtime");
 const sdkSource = resolve(root, "sdk/ts");
 const sdkDestination = resolve(skillRuntime, "sdk");
-const nativeSource = resolve(root, "sdk/native/darwin-arm64");
-const nativeDestination = resolve(skillRuntime, "native/darwin-arm64");
+const platform = `${process.platform}-${process.arch}`;
+if (!["darwin-arm64", "linux-x64"].includes(platform)) throw new Error(`Unsupported runtime platform: ${platform}`);
+const nativeSource = resolve(root, "sdk/native", platform);
+const nativeDestination = resolve(skillRuntime, "native", platform);
 
 await requirePath(resolve(sdkSource, "dist/agent/index.js"), "SDK build");
 await requirePath(resolve(sdkSource, "docs/core.md"), "Agent documentation build");
@@ -58,16 +60,23 @@ if (nativePackage.version !== generatedProtocol.SDK_VERSION || sdkPackage.versio
     `AB package version mismatch: native=${nativePackage.version} sdk=${sdkPackage.version} protocol=${generatedProtocol.SDK_VERSION}`,
   );
 }
+const natives = {};
+for (const target of ["darwin-arm64", "linux-x64"]) {
+  const targetDirectory = resolve(skillRuntime, "native", target);
+  const metadata = JSON.parse(await readFile(resolve(targetDirectory, "package.json"), "utf8").catch(() => "null"));
+  if (!metadata) continue;
+  const binary = await readFile(resolve(targetDirectory, "bin/ab-runtime"));
+  if (metadata.version !== generatedProtocol.SDK_VERSION || !binary.includes(Buffer.from(generatedProtocol.BUILD_ID))) {
+    throw new Error(`AB Skill contains a stale ${target} runtime; rebuild it for ${generatedProtocol.SDK_VERSION}`);
+  }
+  natives[target] = { name: metadata.name, version: metadata.version, platform: target };
+}
 await writeFile(resolve(skillRuntime, "manifest.json"), `${JSON.stringify({
-  format: 1,
+  format: 2,
   protocolVersion: generatedProtocol.PROTOCOL_VERSION,
   buildId: generatedProtocol.BUILD_ID,
   sdk: { name: sdkPackage.name, version: sdkPackage.version },
-  native: {
-    name: nativePackage.name,
-    version: nativePackage.version,
-    platform: "darwin-arm64",
-  },
+  natives,
 }, null, 2)}\n`);
 
 console.log(`packaged self-contained AB Skill runtime at ${skillRuntime}`);

@@ -26,7 +26,7 @@ Node REPL MCP 只管理 Agent 的 JavaScript cell、变量和标准 MCP 文本/�
 
 ## 安装
 
-Node.js 程序安装 SDK；macOS arm64 runtime 作为同版本 optional dependency 一起安装：
+Node.js 程序安装 SDK；macOS arm64 runtime 作为同版本 optional dependency 一起安装；Linux Skill 携带本地 Linux x64 runtime：
 
 ```bash
 npm install @hanger-source/ab
@@ -110,10 +110,10 @@ External 的 `tabs.list()` 只发现，不 attach 全部用户 tab；调用 `tab
 
 ## 运行架构
 
-第一版目标平台是 macOS arm64 与当前稳定版 Google Chrome。浏览器产品单元是：
+Agent Skill 支持 macOS arm64 和 Linux x64 与当前稳定版 Google Chrome。浏览器产品单元是：
 
 - `@hanger-source/ab`：TypeScript 源码编译的 Node.js ESM 与类型声明，包含 Core 根导出与 `@hanger-source/ab/agent`；
-- `ab-runtime` / `@hanger-source/ab-runtime-darwin-arm64`：Rust daemon；
+- `ab-runtime` / `@hanger-source/ab-runtime-darwin-arm64`、`@hanger-source/ab-runtime-linux-x64`：Rust daemon；
 - `skills/ab/`：Agent 操作策略和 API reference。
 
 `host/node-repl` 是给不自带托管 JavaScript Tool 的 Agent host 使用的可移植 MCP adapter，完整保留 Qwen Code Apache-2.0 实现。它不是浏览器 owner，也不是 Codex 路径的运行依赖。

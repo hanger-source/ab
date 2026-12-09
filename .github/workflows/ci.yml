@@ -15,8 +15,12 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify source, packages, and Skill
-    runs-on: macos-15
+    name: Verify source, packages, and Skill (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
@@ -36,7 +40,11 @@ jobs:
           components: clippy,rustfmt
 
       - name: Require the supported release architecture
-        run: test "$(uname -m)" = arm64
+        run: |
+          case "$(uname -s)-$(uname -m)" in
+            Darwin-arm64|Linux-x86_64) ;;
+            *) exit 1 ;;
+          esac
 
       - name: Install locked dependencies
         run: bun install --frozen-lockfile

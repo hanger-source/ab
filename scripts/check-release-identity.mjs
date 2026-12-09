@@ -15,7 +15,8 @@ for (let index = 2; index < process.argv.length; index += 2) {
 
 const rootPackage = await readJson("package.json");
 const sdkPackage = await readJson("sdk/ts/package.json");
-const nativePackage = await readJson("sdk/native/darwin-arm64/package.json");
+const platform = `${process.platform}-${process.arch}`;
+const nativePackage = await readJson(`sdk/native/${platform}/package.json`);
 const version = rootPackage.version;
 const parsed = parseReleaseVersion(version);
 const expectedTag = `v${version}`;
@@ -23,7 +24,7 @@ const npmTag = parsed.channel ?? "latest";
 
 assertEqual(rootPackage.name, "ab-workspace", "workspace package name");
 assertEqual(sdkPackage.name, "@hanger-source/ab", "SDK package name");
-assertEqual(nativePackage.name, "@hanger-source/ab-runtime-darwin-arm64", "native package name");
+assertEqual(nativePackage.name, `@hanger-source/ab-runtime-${platform}`, "native package name");
 assertEqual(sdkPackage.version, version, "SDK version");
 assertEqual(nativePackage.version, version, "native version");
 assertEqual(
@@ -61,8 +62,8 @@ if (!generatedBuildId?.startsWith(`ab-runtime@${version}+`)) {
 const skillManifest = await readJson("skills/ab/runtime/manifest.json");
 assertEqual(skillManifest.sdk?.name, sdkPackage.name, "Skill SDK name");
 assertEqual(skillManifest.sdk?.version, version, "Skill SDK version");
-assertEqual(skillManifest.native?.name, nativePackage.name, "Skill native name");
-assertEqual(skillManifest.native?.version, version, "Skill native version");
+assertEqual(skillManifest.natives?.[platform]?.name, nativePackage.name, "Skill native name");
+assertEqual(skillManifest.natives?.[platform]?.version, version, "Skill native version");
 assertEqual(skillManifest.buildId, generatedBuildId, "Skill build id");
 
 const rootLicense = await readText("LICENSE");
@@ -70,8 +71,8 @@ assertEqual(await readText("sdk/ts/LICENSE"), rootLicense, "SDK license");
 assertEqual(await readText("skills/ab/runtime/sdk/LICENSE"), rootLicense, "Skill SDK license");
 
 for (const path of [
-  "sdk/native/darwin-arm64/bin/ab-runtime",
-  "skills/ab/runtime/native/darwin-arm64/bin/ab-runtime",
+  `sdk/native/${platform}/bin/ab-runtime`,
+  `skills/ab/runtime/native/${platform}/bin/ab-runtime`,
 ]) {
   const reportedBuildId = run(resolve(root, path), ["--build-id"]).trim();
   assertEqual(reportedBuildId, generatedBuildId, `${path} build id`);
