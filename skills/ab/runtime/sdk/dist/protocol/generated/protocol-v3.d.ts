@@ -1,6 +1,6 @@
 export declare const PROTOCOL_VERSION: 3;
 export declare const SDK_VERSION: "0.3.0-rc.4";
-export declare const BUILD_ID: "ab-runtime@0.3.0-rc.4+6f8991275be0affb";
+export declare const BUILD_ID: "ab-runtime@0.3.0-rc.4+06caea515d7b4f6e";
 export type JsonValue = null | boolean | number | string | JsonValue[] | {
     [key: string]: JsonValue;
 };

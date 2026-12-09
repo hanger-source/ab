@@ -10,8 +10,8 @@ if (!version) {
 if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9]\d*))?$/.test(version)) {
   throw new Error(`unsupported release version ${JSON.stringify(version)}`);
 }
-if (process.platform !== "darwin" || process.arch !== "arm64") {
-  throw new Error(`AB release preparation requires darwin-arm64, received ${process.platform}-${process.arch}`);
+if (!["darwin-arm64", "linux-x64"].includes(`${process.platform}-${process.arch}`)) {
+  throw new Error(`AB release preparation requires darwin-arm64 or linux-x64, received ${process.platform}-${process.arch}`);
 }
 
 const rootPackage = await readJson("package.json");
@@ -54,6 +54,10 @@ await writeFile(resolve(root, "skills/ab/SKILL.md"), nextSkill);
 run("bun", ["install"]);
 run("cargo", ["metadata", "--no-deps", "--format-version", "1"]);
 run("bun", ["run", "protocol:generate"]);
+if (process.argv.includes("--metadata-only")) {
+  console.log("Version metadata and protocol updated. Build both platform runtimes at this revision before packaging the Skill.");
+  process.exit(0);
+}
 run("bun", ["run", "verify:ci"]);
 
 console.log(`release ${version} is built, verified, and ready to commit`);

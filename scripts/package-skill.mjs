@@ -63,8 +63,22 @@ if (nativePackage.version !== generatedProtocol.SDK_VERSION || sdkPackage.versio
 const natives = {};
 for (const target of ["darwin-arm64", "linux-x64"]) {
   const targetDirectory = resolve(skillRuntime, "native", target);
+  const builtDirectory = resolve(root, "sdk/native", target);
+  const builtBinary = await readFile(resolve(builtDirectory, "bin/ab-runtime")).catch((cause) => {
+    if (cause.code !== "ENOENT") throw cause;
+    return null;
+  });
+  if (target !== platform && builtBinary?.includes(Buffer.from(generatedProtocol.BUILD_ID))) {
+    await mkdir(resolve(targetDirectory, "bin"), { recursive: true });
+    for (const name of ["package.json", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"]) {
+      await cp(resolve(builtDirectory, name), resolve(targetDirectory, name), { force: true });
+    }
+    const staged = resolve(targetDirectory, "bin", `.ab-runtime-${process.pid}`);
+    await cp(resolve(builtDirectory, "bin/ab-runtime"), staged);
+    await rename(staged, resolve(targetDirectory, "bin/ab-runtime"));
+  }
   const metadata = JSON.parse(await readFile(resolve(targetDirectory, "package.json"), "utf8").catch(() => "null"));
-  if (!metadata) continue;
+  if (!metadata) throw new Error(`AB Skill is missing the ${target} runtime; build or download both platform binaries`);
   const binary = await readFile(resolve(targetDirectory, "bin/ab-runtime"));
   if (metadata.version !== generatedProtocol.SDK_VERSION || !binary.includes(Buffer.from(generatedProtocol.BUILD_ID))) {
     throw new Error(`AB Skill contains a stale ${target} runtime; rebuild it for ${generatedProtocol.SDK_VERSION}`);

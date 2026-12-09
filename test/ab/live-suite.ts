@@ -16,7 +16,7 @@ type LiveCase = {
 const root = resolve(import.meta.dirname, "../..");
 const runtimeBinary = process.env.AB_RUNTIME_BINARY
   ? resolve(process.env.AB_RUNTIME_BINARY)
-  : join(root, "sdk/native/darwin-arm64/bin/ab-runtime");
+  : join(root, "sdk/native", `${process.platform}-${process.arch}`, "bin/ab-runtime");
 const skillClient = join(root, "skills/ab/scripts/ab-client.mjs");
 const cases: LiveCase[] = [
   { name: "native-smoke", file: "batch1-smoke-live.mjs", default: true },
@@ -135,12 +135,16 @@ for (const entry of selected) {
   const dataDirectory = join(caseRoot, "d");
   const homeDirectory = join(caseRoot, "home");
   const temporaryDirectory = join(caseRoot, "tmp");
-  const isolatedDataDirectory = join(homeDirectory, "Library", "Application Support", "ab");
+  const isolatedDataDirectory = process.platform === "linux"
+    ? join(homeDirectory, ".local", "share", "ab")
+    : join(homeDirectory, "Library", "Application Support", "ab");
   const isolatedRuntimeDirectory = join(temporaryDirectory, `ab-${process.geteuid?.() ?? process.pid}`);
   const effectiveDataDirectory = entry.isolatedSkillProduct ? isolatedDataDirectory : dataDirectory;
   const effectiveRuntimeDirectory = entry.isolatedSkillProduct ? isolatedRuntimeDirectory : runtimeDirectory;
   const chromePath = process.env.AB_CHROME_PATH
-    ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+    ?? (process.platform === "linux"
+      ? "/usr/bin/google-chrome-stable"
+      : "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
   const chromeWrapper = join(caseRoot, "chrome-with-test-keychain");
   await Promise.all([
     mkdir(runtimeDirectory),
@@ -179,6 +183,7 @@ for (const entry of selected) {
         ? {
             HOME: homeDirectory,
             TMPDIR: temporaryDirectory,
+            ...(process.platform === "linux" ? { XDG_DATA_HOME: join(homeDirectory, ".local", "share") } : {}),
           }
         : {}),
     },
@@ -219,7 +224,7 @@ async function cleanupCaseProcesses(runtimeDirectory: string, dataDirectory: str
     if (!match) continue;
     const [, pid, command] = match;
     if (
-      command.startsWith("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome ")
+      command.startsWith(process.platform === "linux" ? "/opt/google/chrome/chrome " : "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome ")
       && command.includes(profileArgument)
     ) {
       stopProcess(Number(pid));

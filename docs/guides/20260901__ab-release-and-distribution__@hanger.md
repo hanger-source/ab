@@ -1,6 +1,6 @@
 # AB 发布与分发
 
-AB 以一个 Git revision 和一个 SemVer 版本同时发布 TypeScript SDK、macOS arm64 native runtime 与 Agent Skill。Git tag 是发布身份，npm 是程序库分发渠道，公开 GitHub 仓库是通用 Skill 分发渠道；三者不建立各自独立的版本线。
+AB 以一个 Git revision 和一个 SemVer 版本同时发布 TypeScript SDK、macOS arm64 与 Linux x64 native runtime、Agent Skill。Git tag 是发布身份，npm 是程序库分发渠道，公开 GitHub 仓库是通用 Skill 分发渠道；三者不建立各自独立的版本线。
 
 ## 发布单元
 
@@ -8,6 +8,7 @@ AB 以一个 Git revision 和一个 SemVer 版本同时发布 TypeScript SDK、m
 |---|---|---|
 | Core SDK 与 Agent facade | `@hanger-source/ab` | `npm install @hanger-source/ab` |
 | macOS arm64 runtime | `@hanger-source/ab-runtime-darwin-arm64` | SDK 的 exact-version optional dependency |
+| Linux x64 runtime | `@hanger-source/ab-runtime-linux-x64` | SDK 的 exact-version optional dependency |
 | Agent Skill | `skills/ab` | `npx skills add hanger-source/ab --skill ab` |
 
 Skill 安装命令中的 `npx` 运行通用 `skills` CLI；AB Skill 本身从 GitHub 仓库读取，不额外发布一份 npm Skill 包。Skill 内置版本匹配的已编译 SDK、native runtime 与主题文档，因此 Agent 使用 Skill 时不依赖项目目录或全局 npm resolution。
@@ -73,7 +74,7 @@ gh release create v0.3.0 \
 
 ## GitHub 自动化
 
-`.github/workflows/ci.yml` 在 pull request 和 `main` push 上使用 macOS arm64 runner，验证：
+`.github/workflows/ci.yml` 在 pull request 和 `main` push 上使用 macOS arm64 与 Linux x64 runner，验证：
 
 - Rust format、Clippy 与 workspace tests；
 - Node REPL host tests、TypeScript typecheck 与 benchmark typecheck；
@@ -114,3 +115,21 @@ npx skills add hanger-source/ab --skill ab
 ```
 
 检查安装后的 SDK 能解析同版本 native runtime，Skill manifest 的 package name/version/build id 与 npm release 相同。源码检查、构建通过和 tarball dry-run 都不能替代公共 registry 与公开 GitHub source 的真实消费。
+
+## Linux x64 与双平台 Skill 构建
+
+Skill 现在同时包含 `runtime/native/darwin-arm64/bin/ab-runtime` 与
+`runtime/native/linux-x64/bin/ab-runtime`。两个二进制必须来自同一源码 build ID；
+不能只更换当前机器的可执行文件后提交不匹配的 Skill。
+
+当版本或 runtime/SDK 源码改变时：
+
+1. 如需升级版本，运行 `bun run release:prepare -- <version> --metadata-only`。
+2. 将源码提交到构建分支，运行 **Build native Skill runtimes** GitHub Actions
+   （macOS arm64 和 Ubuntu 22.04 x64）。
+3. 下载两个产物，分别将签名后的 `ab-runtime` 放到
+   `sdk/native/darwin-arm64/bin/` 与 `sdk/native/linux-x64/bin/`，保持可执行权限。
+4. 运行 `bun run build:sdk && bun run package:skill && bun run release:check`。
+   打包脚本检查两份 runtime 与同一个 SDK、build ID 和版本一致。
+5. 提交生成的完整 Skill，再按既有 GitHub Release 流程发布。首次发布 Linux npm 包
+   时需要为 `@hanger-source/ab-runtime-linux-x64` 建立 npm 发布权限。

@@ -2,8 +2,6 @@ name: Build native Skill runtimes
 
 on:
   workflow_dispatch:
-  push:
-    branches: [linux-skill-runtime]
 
 permissions:
   contents: read

@@ -22,6 +22,8 @@ export function startupPath(provider) {
 }
 export function dataDirectory() {
     return process.env.AB_DATA_DIR
-        ?? join(homedir(), "Library", "Application Support", "ab");
+        ?? (process.platform === "linux"
+            ? join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "ab")
+            : join(homedir(), "Library", "Application Support", "ab"));
 }
 //# sourceMappingURL=paths.js.map
