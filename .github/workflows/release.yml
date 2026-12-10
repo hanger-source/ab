@@ -47,7 +47,10 @@ jobs:
           --github-prerelease "${{ github.event.release.prerelease }}"
           --github-output "$GITHUB_OUTPUT"
       - name: Publish Linux native runtime
-        run: npm publish ./sdk/native/linux-x64 --tag "${{ steps.identity.outputs.npm_tag }}"
+        run: |
+          git show HEAD:skills/ab/runtime/native/linux-x64/bin/ab-runtime > sdk/native/linux-x64/bin/ab-runtime
+          chmod 755 sdk/native/linux-x64/bin/ab-runtime
+          node scripts/publish-package.mjs ./sdk/native/linux-x64 "${{ steps.identity.outputs.npm_tag }}"
 
   publish:
     name: Publish npm packages
@@ -94,7 +97,10 @@ jobs:
           --github-output "$GITHUB_OUTPUT"
 
       - name: Publish native runtime
-        run: npm publish ./sdk/native/darwin-arm64 --tag "${{ steps.identity.outputs.npm_tag }}"
+        run: |
+          git show HEAD:skills/ab/runtime/native/darwin-arm64/bin/ab-runtime > sdk/native/darwin-arm64/bin/ab-runtime
+          chmod 755 sdk/native/darwin-arm64/bin/ab-runtime
+          node scripts/publish-package.mjs ./sdk/native/darwin-arm64 "${{ steps.identity.outputs.npm_tag }}"
 
       - name: Publish TypeScript SDK
-        run: npm publish ./sdk/ts --tag "${{ steps.identity.outputs.npm_tag }}"
+        run: node scripts/publish-package.mjs ./sdk/ts "${{ steps.identity.outputs.npm_tag }}"
