@@ -8,6 +8,7 @@ import { ABError } from "../errors/index.js";
 import { resolveRuntimeBinary } from "./native.js";
 const exec = promisify(execFile);
 const stage = "sdk.chrome.discover";
+const linuxChromeExecutable = "/opt/google/chrome/chrome";
 export function regularChromeProfileDirectory() {
     return process.platform === "linux"
         ? join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "google-chrome")
@@ -38,8 +39,30 @@ async function run(file, args, options, deadline, allowEmpty = false) {
 /** @internal Inspect OS argv and directory identity, never profile file contents. */
 export async function inspectChromeProfile(pid, options = {}) {
     const deadline = Date.now() + (options.timeoutMs ?? 5_000);
+    return inspectChromeProfileArgv(pid, await readProcessArgv(pid, options, deadline), options, deadline);
+}
+async function readProcessArgv(pid, options, deadline) {
     const binary = await resolveRuntimeBinary();
-    const argv = JSON.parse(await run(binary, ["--process-argv", String(pid)], options, deadline));
+    return JSON.parse(await run(binary, ["--process-argv", String(pid)], options, deadline));
+}
+/** @internal Linux Chrome may replace its real argv with a single process title. */
+export function isLinuxChromeSubprocess(argv, parentIsChrome) {
+    if (argv.slice(1).some((arg) => arg === "--type" || arg.startsWith("--type=")))
+        return true;
+    const titlePrefix = `${linuxChromeExecutable} `;
+    // The overwritten argv storage can also include trailing NUL padding.
+    if (argv[0]?.startsWith(titlePrefix)) {
+        const title = argv[0].slice(titlePrefix.length);
+        // A Chrome parent corroborates a rewritten child title. An orphan can still
+        // be identified when its title begins with Chrome's subprocess switch.
+        if (parentIsChrome || /^--type(?:=|\s|$)/.test(title))
+            return true;
+        // We cannot reconstruct the original arguments or establish profile identity.
+        throw failure("user_chrome_discovery_failed", "Chrome has a rewritten process title without reliable argument boundaries; its profile identity cannot be established.");
+    }
+    return false;
+}
+async function inspectChromeProfileArgv(pid, argv, options, deadline) {
     let userDataDir = null;
     for (let index = 1; index < argv.length; index++) {
         const arg = argv[index];
@@ -90,29 +113,33 @@ export async function discoverUserChrome(options = {}) {
         throw failure("user_chrome_unsupported", "Automatic user Chrome connection currently supports macOS and Linux.");
     }
     const deadline = Date.now() + (options.timeoutMs ?? 5_000);
-    const processes = await run("/bin/ps", ["-axo", "pid=,uid=,comm="], options, deadline);
+    const processes = await run("/bin/ps", ["-axo", "pid=,ppid=,uid=,comm="], options, deadline);
+    const chromeProcesses = new Map();
     const candidates = [];
     const excluded = [];
     for (const line of processes.split("\n")) {
-        const match = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line);
-        if (!match || Number(match[2]) !== process.getuid?.())
+        const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.+)$/.exec(line);
+        if (!match || Number(match[3]) !== process.getuid?.())
             continue;
         const pid = Number(match[1]);
         if (process.platform === "linux") {
-            if (match[3] !== "chrome")
+            if (match[4] !== "chrome")
                 continue;
             // Match only the stable Google Chrome executable; do not infer identity from argv text.
             const executable = await readlink(`/proc/${pid}/exe`).catch(() => null);
-            if (executable !== "/opt/google/chrome/chrome")
-                continue;
-            const binary = await resolveRuntimeBinary();
-            const argv = JSON.parse(await run(binary, ["--process-argv", String(pid)], options, deadline));
-            if (argv.slice(1).some((arg) => arg === "--type" || arg.startsWith("--type=")))
+            if (executable !== linuxChromeExecutable)
                 continue;
         }
-        else if (!match[3]?.endsWith("/Google Chrome.app/Contents/MacOS/Google Chrome"))
+        else if (!match[4]?.endsWith("/Google Chrome.app/Contents/MacOS/Google Chrome"))
             continue;
-        const profile = await inspectChromeProfile(pid, { ...options, timeoutMs: Math.max(1, deadline - Date.now()) });
+        chromeProcesses.set(pid, Number(match[2]));
+    }
+    for (const [pid, ppid] of chromeProcesses) {
+        options.signal?.throwIfAborted();
+        const argv = await readProcessArgv(pid, options, deadline);
+        if (process.platform === "linux" && isLinuxChromeSubprocess(argv, chromeProcesses.has(ppid)))
+            continue;
+        const profile = await inspectChromeProfileArgv(pid, argv, options, deadline);
         if (profile.kind === "default")
             candidates.push(pid);
         else
