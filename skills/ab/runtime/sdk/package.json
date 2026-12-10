@@ -1,6 +1,6 @@
 {
   "name": "@hanger-source/ab",
-  "version": "0.3.0-rc.4",
+  "version": "0.3.0-rc.5",
   "description": "TypeScript SDK for the local AB browser runtime",
   "author": "hanger",
   "license": "Apache-2.0",
@@ -36,8 +36,8 @@
     "registry": "https://registry.npmjs.org/"
   },
   "optionalDependencies": {
-    "@hanger-source/ab-runtime-darwin-arm64": "0.3.0-rc.4",
-    "@hanger-source/ab-runtime-linux-x64": "0.3.0-rc.4"
+    "@hanger-source/ab-runtime-darwin-arm64": "0.3.0-rc.5",
+    "@hanger-source/ab-runtime-linux-x64": "0.3.0-rc.5"
   },
   "scripts": {
     "prebuild": "bun ../../scripts/sync-agent-docs.mjs",

@@ -1,20 +1,20 @@
 {
   "format": 2,
   "protocolVersion": 3,
-  "buildId": "ab-runtime@0.3.0-rc.4+06caea515d7b4f6e",
+  "buildId": "ab-runtime@0.3.0-rc.5+7cae57a1b7f366b5",
   "sdk": {
     "name": "@hanger-source/ab",
-    "version": "0.3.0-rc.4"
+    "version": "0.3.0-rc.5"
   },
   "natives": {
     "darwin-arm64": {
       "name": "@hanger-source/ab-runtime-darwin-arm64",
-      "version": "0.3.0-rc.4",
+      "version": "0.3.0-rc.5",
       "platform": "darwin-arm64"
     },
     "linux-x64": {
       "name": "@hanger-source/ab-runtime-linux-x64",
-      "version": "0.3.0-rc.4",
+      "version": "0.3.0-rc.5",
       "platform": "linux-x64"
     }
   }
