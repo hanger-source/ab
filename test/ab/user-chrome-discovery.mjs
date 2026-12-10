@@ -6,10 +6,13 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { inspectChromeProfile, regularChromeProfileDirectory } from "../../sdk/ts/dist/runtime/user-chrome.js";
+import { inspectChromeProfile, isLinuxChromeSubprocess, regularChromeProfileDirectory } from "../../sdk/ts/dist/runtime/user-chrome.js";
+
+const linuxChildTitle = "/opt/google/chrome/chrome --type=zygote --no-zygote-sandbox";
 
 // A real OS-process experiment: no personal Chrome is started or reconfigured.
 if (process.argv[2] === "--child") {
+  if (process.argv[3] === "--rewrite-title") process.title = linuxChildTitle;
   process.send("ready");
   setInterval(() => {}, 60_000);
 } else {
@@ -19,6 +22,43 @@ if (process.argv[2] === "--child") {
   const root = await mkdtemp(join(tmpdir(), "ab-chrome-discovery-"));
   const custom = join(root, "custom profile --with-spaces");
   await mkdir(custom);
+  // Chromium's Linux subprocess title can be returned as a single NUL-terminated
+  // string, even when /proc/cmdline is read correctly. Keep profile argv intact.
+  const chrome = "/opt/google/chrome/chrome";
+  for (const type of ["zygote", "gpu-process", "utility", "renderer"]) {
+    const flag = `--type=${type}`;
+    assert.equal(isLinuxChromeSubprocess([chrome, flag], false), true);
+    assert.equal(isLinuxChromeSubprocess([`${chrome} ${flag} --no-zygote-sandbox`], true), true);
+    assert.equal(isLinuxChromeSubprocess([`${chrome} ${flag} --no-zygote-sandbox`], false), true);
+  }
+  assert.equal(isLinuxChromeSubprocess([chrome, "--type", "renderer"], false), true);
+  assert.equal(isLinuxChromeSubprocess([linuxChildTitle, "", ""], false), true);
+  assert.equal(isLinuxChromeSubprocess([`${chrome} --lang=zh-CN --type=renderer`], true), true);
+  assert.equal(isLinuxChromeSubprocess([chrome], false), false);
+  assert.equal(isLinuxChromeSubprocess([chrome, "--user-data-dir=/tmp/profile --type=renderer"], false), false);
+  assert.equal(isLinuxChromeSubprocess([chrome, `--user-data-dir=${custom}`], true), false);
+  assert.throws(() => isLinuxChromeSubprocess([`${chrome} --user-data-dir=/tmp/custom profile`], false),
+    { kind: "user_chrome_discovery_failed" });
+  if (process.platform === "linux") {
+    const child = fork(fileURLToPath(import.meta.url), ["--child", "--rewrite-title", "x".repeat(256)], {
+      execArgv: [], silent: true,
+    });
+    try {
+      await Promise.race([
+        once(child, "message"),
+        once(child, "exit").then(([code]) => { throw new Error(`child exited before ready: ${code}`); }),
+      ]);
+      const { stdout } = await exec(process.env.AB_RUNTIME_BINARY, ["--process-argv", String(child.pid)], { timeout: 5_000 });
+      const argv = JSON.parse(stdout);
+      assert.equal(argv[0], linuxChildTitle);
+      assert.ok(argv.slice(1).every((arg) => arg === ""));
+      assert.equal(isLinuxChromeSubprocess(argv, false), true);
+    } finally {
+      const exited = once(child, "exit");
+      child.kill();
+      await exited;
+    }
+  }
   let checked = 0;
   async function check(args, expected, cwd) {
     const child = fork(fileURLToPath(import.meta.url), ["--child", ...args], {
