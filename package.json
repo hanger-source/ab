@@ -46,6 +46,7 @@
     "test:ab": "bun test/ab/live-suite.ts",
     "test:ab:user-chrome": "AB_USER_CHROME_LIVE=1 node test/ab/user-chrome-live.mjs",
     "test:ab:chrome-discovery": "node test/ab/user-chrome-discovery.mjs",
+    "test:ab:skill-bootstrap": "node test/ab/skill-bootstrap.mjs",
     "test:ab:dialog": "bun test/ab/live-suite.ts --case dialog",
     "test:ab:version-handover": "bun test/ab/live-suite.ts --case version-handover",
     "benchmark": "bun test/benchmarks/cli.ts",
@@ -60,7 +61,7 @@
     "benchmark:visualwebarena-session": "bun test/benchmarks/visualwebarena-ab-session.ts",
     "benchmark:multitab-har": "bun test/benchmarks/multitab-har-live.ts",
     "benchmark:assistantbench-session": "bun test/benchmarks/assistantbench-ab-session.ts",
-    "verify:ci": "cargo fmt --all -- --check && bun run docs:check && bun run protocol:check && bun run lint:rust && bun run test:rust && bun run test:host && bun run typecheck && bun run benchmark:typecheck && bun run build && bun run test:ab:chrome-discovery && bun run release:check && bun run package:check",
+    "verify:ci": "cargo fmt --all -- --check && bun run docs:check && bun run protocol:check && bun run lint:rust && bun run test:rust && bun run test:host && bun run typecheck && bun run benchmark:typecheck && bun run build && bun run test:ab:skill-bootstrap && bun run test:ab:chrome-discovery && bun run release:check && bun run package:check",
     "verify": "bun run verify:ci && bun run test:ab"
   },
   "devDependencies": {

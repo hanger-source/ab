@@ -27,6 +27,8 @@ bun test/ab/live-suite.ts --case version-handover
 
 Passing this suite is runtime evidence only. It does not replace MiniWoB++, WebArena-Verified Hard, VisualWebArena, or the final unfamiliar-Agent-only-Skill acceptance.
 
+`bun run test:ab:skill-bootstrap` removes executable bits from the current platform's packaged runtime, imports the Skill client in a fresh Node process, and executes that same runtime to verify its build identity. It restores the original permissions afterward and never launches Chrome. This filesystem and process boundary check runs in `verify:ci`.
+
 ## Running personal Chrome
 
 `bun run test:ab:chrome-discovery` exercises native OS argument inspection and profile directory classification using controlled child processes. It checks argument boundaries, custom directories, relative paths, and (when a regular profile exists on the host) explicit default paths and symlink identity. It never starts or reconfigures personal Chrome and runs in `verify:ci`. Temporary directories are retained for diagnosis.
