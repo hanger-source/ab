@@ -574,19 +574,10 @@ impl BrowserCore {
                 wire["deltaX"] = json!(params.get("deltaX").and_then(Value::as_f64).unwrap_or(0.0));
                 wire["deltaY"] = json!(params.get("deltaY").and_then(Value::as_f64).unwrap_or(0.0));
             }
-            match context
-                .client
-                .send_command(
-                    "Input.dispatchMouseEvent",
-                    Some(wire),
-                    Some(&context.root_session_id),
-                )
+            context
+                .dispatch_frame_input(&context.root_session_id, wire)
                 .await
-                .map_err(|message| browser_error("cua.dispatch", message))
-            {
-                Ok(value) => value,
-                Err(error) => return Err(error),
-            }
+                .map_err(|message| browser_error("cua.dispatch", message))?
         };
         let mut action_data = json!({
             "operation": operation,
@@ -1096,7 +1087,7 @@ impl BrowserCore {
                 deadline,
             )
             .await?;
-        let input_surface = if requires_active_input_surface(operation) {
+        let input_surface = if requires_input_lease(operation) {
             Some(self.owner.lock_input_surface(&target.target_id).await?)
         } else {
             None
@@ -1274,7 +1265,7 @@ impl BrowserCore {
             "transaction_armed",
             diagnostic_started.elapsed().as_millis(),
         );
-        let input_surface = if requires_active_input_surface(action) {
+        let input_surface = if requires_input_lease(action) {
             Some(self.owner.lock_input_surface(target_id).await?)
         } else {
             None
@@ -1408,7 +1399,7 @@ impl BrowserCore {
                             deadline,
                         )
                         .await?;
-                    let input_surface = if requires_active_input_surface(&request.operation) {
+                    let input_surface = if requires_input_lease(&request.operation) {
                         Some(self.owner.lock_input_surface(target_id).await?)
                     } else {
                         None
@@ -2529,11 +2520,9 @@ fn returns_action_result(operation: &str) -> bool {
     )
 }
 
-/// Headed Chrome has one reliable physical-input surface. DOM-only mutations
-/// remain target-lane operations and must not be serialized behind that
-/// browser-global lease. See
-/// `docs/evidence/20260902__action-resource-ownership__@codex.md`.
-fn requires_active_input_surface(operation: &str) -> bool {
+/// Keep input sequences together across tabs. DOM-only mutations stay on
+/// their own target lane.
+fn requires_input_lease(operation: &str) -> bool {
     matches!(
         operation,
         "click"
@@ -3094,7 +3083,7 @@ async fn settle_action_observation(
             .saturating_duration_since(Instant::now())
             .saturating_sub(ACTION_RESPONSE_RESERVE)
             .min(ACTION_OBSERVATION_SETTLE_MAXIMUM);
-    let start = action_observation_settle_sample(
+    let (mut previous_revision, _, mut needs_frame) = action_observation_settle_sample(
         context,
         &frame.session_id,
         context_id,
@@ -3102,22 +3091,42 @@ async fn settle_action_observation(
         settle_deadline,
     )
     .await?;
-    let mut previous_revision = start.0;
     let mut last_mutation_at = Instant::now();
     let mut stable_samples = 0;
     while Instant::now() < settle_deadline {
-        sleep(ACTION_OBSERVATION_SETTLE_POLL).await;
+        if needs_frame {
+            let remaining = settle_deadline.saturating_duration_since(Instant::now());
+            // Do not start a final frame that would consume the rest of the
+            // observation budget. A long animation can outlive this settle.
+            if remaining < ACTION_OBSERVATION_SETTLE_MINIMUM {
+                break;
+            }
+            if let Err(message) = context.render_frame(remaining).await {
+                if Instant::now() < settle_deadline {
+                    return Err(AbError::new(
+                        "browser_error",
+                        "action.observation.settle.frame",
+                        message,
+                    ));
+                }
+                break;
+            }
+        } else {
+            sleep(ACTION_OBSERVATION_SETTLE_POLL).await;
+        }
         if Instant::now() >= settle_deadline {
             break;
         }
-        let (revision, running_finite_animations) = action_observation_settle_sample(
-            context,
-            &frame.session_id,
-            context_id,
-            false,
-            settle_deadline,
-        )
-        .await?;
+        let (revision, running_finite_animations, hidden_animation) =
+            action_observation_settle_sample(
+                context,
+                &frame.session_id,
+                context_id,
+                false,
+                settle_deadline,
+            )
+            .await?;
+        needs_frame = hidden_animation;
         if revision != previous_revision {
             previous_revision = revision;
             last_mutation_at = Instant::now();
@@ -3146,7 +3155,7 @@ async fn action_observation_settle_sample(
     context_id: i64,
     initialize: bool,
     settle_deadline: Instant,
-) -> AbResult<(u64, u64)> {
+) -> AbResult<(u64, u64, bool)> {
     let remaining = settle_deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() {
         return Err(AbError::new(
@@ -3171,7 +3180,7 @@ async fn action_observation_settle_sample(
             if (animation.playState !== 'running' && animation.playState !== 'pending') return false;
             return Number.isFinite(animation.effect?.getComputedTiming?.().endTime);
           }).length;
-          return { revision: state.revision, animations };
+          return { revision: state.revision, animations, hidden: document.hidden };
         })()"#
     } else {
         r#"(() => {
@@ -3180,7 +3189,7 @@ async fn action_observation_settle_sample(
             if (animation.playState !== 'running' && animation.playState !== 'pending') return false;
             return Number.isFinite(animation.effect?.getComputedTiming?.().endTime);
           }).length;
-          return { revision: state?.revision ?? 0, animations };
+          return { revision: state?.revision ?? 0, animations, hidden: document.hidden };
         })()"#
     };
     let result = context
@@ -3212,16 +3221,19 @@ async fn action_observation_settle_sample(
         ));
     }
     let value = result.get("result").and_then(|value| value.get("value"));
-    Ok((
-        value
-            .and_then(|value| value.get("revision"))
-            .and_then(Value::as_u64)
-            .unwrap_or(0),
-        value
-            .and_then(|value| value.get("animations"))
-            .and_then(Value::as_u64)
-            .unwrap_or(0),
-    ))
+    let revision = value
+        .and_then(|value| value.get("revision"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let animations = value
+        .and_then(|value| value.get("animations"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let hidden = value
+        .and_then(|value| value.get("hidden"))
+        .and_then(Value::as_bool)
+        == Some(true);
+    Ok((revision, animations, hidden && animations > 0))
 }
 
 async fn action_observation_settle_cleanup(

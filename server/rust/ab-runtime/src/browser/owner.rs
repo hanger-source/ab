@@ -3,7 +3,6 @@ use super::session_manager::SessionManager;
 use super::target_lane::{TargetLane, TargetState};
 use super::target_leases::{TargetLeases, TargetOwnership};
 use crate::error::{AbError, AbResult};
-use serde_json::json;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio::sync::{watch, Mutex, OwnedMutexGuard};
@@ -120,30 +119,11 @@ impl BrowserOwner {
         self.lock_target_inner(target_id, true).await
     }
 
-    /// Own the one headed-Chrome surface that can reliably receive browser
-    /// input. The target remains explicit at the API boundary; this lease only
-    /// serializes physical input across tabs and makes that exact target active
-    /// before dispatch.
-    /// Design evidence:
-    /// `docs/evidence/20260902__action-resource-ownership__@codex.md`.
+    /// Serialize input sequences and recheck the target after waiting. CDP
+    /// routes input by session, independently of Chrome's selected tab.
     pub async fn lock_input_surface(&self, target_id: &str) -> AbResult<OwnedMutexGuard<()>> {
         let guard = Arc::clone(&self.input_surface).lock_owned().await;
         self.sessions().target(target_id).await?;
-        self.sessions()
-            .client()
-            .send_command(
-                "Target.activateTarget",
-                Some(json!({ "targetId": target_id })),
-                None,
-            )
-            .await
-            .map_err(|message| {
-                AbError::new(
-                    "target_activation_failed",
-                    "browser_owner.input_surface.activate",
-                    message,
-                )
-            })?;
         Ok(guard)
     }
 

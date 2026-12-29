@@ -159,19 +159,7 @@ impl ActionRunner {
                     "dialogSessionId": dialog_session_id
                 })
             }
-            "hover" => {
-                interaction::hover(
-                    &context.client,
-                    &context.root_session_id,
-                    &refs,
-                    &selector,
-                    &action_sessions,
-                )
-                .await
-                .map_err(|message| action_error("hover", message))?;
-                json!({})
-            }
-            "wheel" => {
+            "hover" | "wheel" => {
                 let (x, y, session_id) = element::resolve_element_center(
                     &context.client,
                     &context.root_session_id,
@@ -180,23 +168,28 @@ impl ActionRunner {
                     &action_sessions,
                 )
                 .await
-                .map_err(|message| action_error("wheel.target", message))?;
+                .map_err(|message| action_error(&format!("{operation}.target"), message))?;
+                let mut event = json!({ "type": "mouseMoved", "x": x, "y": y });
+                if operation == "wheel" {
+                    event["type"] = json!("mouseWheel");
+                    event["deltaX"] = json!(arguments
+                        .get("deltaX")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0));
+                    event["deltaY"] = json!(arguments
+                        .get("deltaY")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0));
+                }
                 context
-                    .client
-                    .send_command(
-                        "Input.dispatchMouseEvent",
-                        Some(json!({
-                            "type": "mouseWheel",
-                            "x": x,
-                            "y": y,
-                            "deltaX": arguments.get("deltaX").and_then(Value::as_f64).unwrap_or(0.0),
-                            "deltaY": arguments.get("deltaY").and_then(Value::as_f64).unwrap_or(0.0)
-                        })),
-                        Some(&session_id),
-                    )
+                    .dispatch_frame_input(&session_id, event)
                     .await
-                    .map_err(|message| action_error("wheel.dispatch", message))?;
-                json!({ "x": x, "y": y })
+                    .map_err(|message| action_error(&format!("{operation}.dispatch"), message))?;
+                if operation == "wheel" {
+                    json!({ "x": x, "y": y })
+                } else {
+                    json!({})
+                }
             }
             "fill" => {
                 let requested = required_string(arguments, "value", "fill")?;
@@ -534,11 +527,9 @@ impl ActionRunner {
         target_y: f64,
     ) -> AbResult<Value> {
         context
-            .client
-            .send_command(
-                "Input.dispatchMouseEvent",
-                Some(json!({ "type": "mouseMoved", "x": source_x, "y": source_y })),
-                Some(session_id),
+            .dispatch_frame_input(
+                session_id,
+                json!({ "type": "mouseMoved", "x": source_x, "y": source_y }),
             )
             .await
             .map_err(|message| action_error("drag.move_source", message))?;
@@ -551,11 +542,13 @@ impl ActionRunner {
             let fraction = step as f64 / 10.0;
             let x = source_x + (target_x - source_x) * fraction;
             let y = source_y + (target_y - source_y) * fraction;
-            context.client.send_command(
-                "Input.dispatchMouseEvent",
-                Some(json!({ "type": "mouseMoved", "x": x, "y": y, "button": "left", "buttons": 1 })),
-                Some(session_id),
-            ).await.map_err(|message| action_error("drag.move", message))?;
+            context
+                .dispatch_frame_input(
+                    session_id,
+                    json!({ "type": "mouseMoved", "x": x, "y": y, "button": "left", "buttons": 1 }),
+                )
+                .await
+                .map_err(|message| action_error("drag.move", message))?;
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         context.client.send_command(

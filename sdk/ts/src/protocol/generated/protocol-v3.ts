@@ -1,7 +1,7 @@
 // Generated from server/rust/ab-protocol. Do not edit.
 export const PROTOCOL_VERSION = 3 as const;
-export const SDK_VERSION = "0.3.0-rc.6" as const;
-export const BUILD_ID = "ab-runtime@0.3.0-rc.6+1291d2737425e82d" as const;
+export const SDK_VERSION = "0.3.0-rc.7" as const;
+export const BUILD_ID = "ab-runtime@0.3.0-rc.7+1a52827ef31279f9" as const;
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 

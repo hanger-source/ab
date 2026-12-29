@@ -35,13 +35,16 @@ const server = http.createServer((_request, response) => {
     <script>
       globalThis.clicked = [];
       globalThis.domInvoked = 0;
-      globalThis.wheelEvents = 0;
+      globalThis.wheelEvents = [];
       globalThis.dragging = false;
       globalThis.dropped = false;
       globalThis.shadowClicked = 0;
       document.querySelectorAll('button').forEach(button => button.onclick = () => clicked.push(button.dataset.index));
       document.querySelector('[data-testid="dom-action"]').onclick = () => domInvoked += 1;
-      document.querySelector('[data-testid="wheel-box"]').addEventListener('wheel', () => wheelEvents += 1);
+      document.querySelector('[data-testid="wheel-box"]').addEventListener('wheel', event => {
+        wheelEvents.push({ trusted: event.isTrusted, delta: event.deltaY });
+        if (event.deltaY < 0) event.preventDefault();
+      });
       document.querySelector('[data-testid="drag-source"]').addEventListener('mousedown', () => dragging = true);
       document.querySelector('[data-testid="drag-target"]').addEventListener('mouseup', () => dropped = dragging);
       document.querySelector('[data-testid="virtual-choice"]').onclick = () => document.body.dataset.virtualChoice = 'selected';
@@ -166,10 +169,21 @@ try {
 
     await tab.getByTestId("dom-action").domInvoke("click");
     assert.equal(await tab.evaluate(() => globalThis.domInvoked), 1);
-    await tab.getByTestId("wheel-box").wheel(0, 100);
-    assert.equal(await tab.evaluate(() => globalThis.wheelEvents), 1);
+    const wheelBox = tab.getByTestId("wheel-box");
+    const scrollTop = () => tab.evaluate(() => document.querySelector('[data-testid="wheel-box"]').scrollTop);
+    await wheelBox.wheel(0, 100, { timeoutMs: 5_000 });
+    const firstScroll = await scrollTop();
+    assert(firstScroll > 0);
+    await wheelBox.wheel(0, 120, { timeoutMs: 5_000 });
+    const secondScroll = await scrollTop();
+    assert(secondScroll > firstScroll, "a second wheel must still reach the same scroll container");
+    await wheelBox.wheel(0, -100, { timeoutMs: 5_000 });
+    assert.equal(await scrollTop(), secondScroll, "respect preventDefault on the page");
+    assert.deepEqual(await tab.evaluate(() => globalThis.wheelEvents),
+      [100, 120, -100].map(delta => ({ trusted: true, delta })));
     await tab.getByTestId("drag-source").dragTo(tab.getByTestId("drag-target"));
     assert.equal(await tab.evaluate(() => globalThis.dropped), true);
+    assert.equal(await tab.evaluate(() => document.visibilityState), "hidden");
     await tab.getByTestId("shadow-save").click();
     assert.equal(await tab.evaluate(() => globalThis.shadowClicked), 1);
 

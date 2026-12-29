@@ -16,10 +16,10 @@ resolution, AX identity, or site-specific selectors.
 ## Pressure dimensions
 
 - The target is a real semantic anchor resolved by role and accessible name.
-- A trusted `mousemove` reaches the target, then a page listener moves the
-  target before the button events are dispatched.
+- The first `pointerover` moves the link as the pointer arrives, before the
+  button events. This also exercises clicks without a preliminary hover.
 - The original click point remains inside a non-actionable ancestor, so an
-  implementation that treats `mousemove` as proof for the whole click silently
+  implementation that treats the preliminary hit test as proof for the whole click silently
   reports success without activation.
 - A safe retry is possible only when the mismatched button event is intercepted
   before it reaches page handlers.

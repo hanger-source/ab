@@ -13,7 +13,7 @@ const server = http.createServer((request, response) => {
   }
   response.end(`<!doctype html><html><head><title>AB Observation</title></head>
     <body>
-      <main>
+      <main style="min-height: 300vh">
         <h1>Agent browser engine</h1>
         <button id="increment" onclick="this.textContent='Incremented'; this.setAttribute('aria-label','Incremented'); window.clickCount=(window.clickCount||0)+1">Increment</button>
         <button id="cua" onclick="window.cuaCount=(window.cuaCount||0)+1">CUA target</button>
@@ -21,6 +21,12 @@ const server = http.createServer((request, response) => {
         <a href="#details">Details</a>
         <button hidden>Hidden action</button>
       </main>
+      <script>
+        window.visibility = [document.visibilityState];
+        document.onvisibilitychange = () => window.visibility.push(document.visibilityState);
+        window.wheels = [];
+        document.addEventListener("wheel", e => window.wheels.push(e.isTrusted), { passive: true });
+      </script>
     </body></html>`);
 });
 
@@ -36,10 +42,12 @@ try {
   const baseUrl = `http://127.0.0.1:${address.port}`;
   const browser = await connect();
   chromePid = browser.identity.chrome.pid;
+  const selected = (await browser.tabs.list()).find((candidate) => candidate.active);
+  assert(selected, "expected a selected tab before opening the task tab");
   const tab = await browser.tabs.open(`${baseUrl}/page`);
   const opened = (await browser.tabs.list()).find((candidate) => candidate.id === tab.id);
   assert(opened, "opened tab is missing from Rust target registry");
-  assert.equal(opened.active, true, "opened tab is not the visible selected Chrome target");
+  assert.equal(opened.active, false, "opening a task tab must preserve the selected Chrome tab");
 
   const view = await tab.observe({
     ax: { mode: "interactive" },
@@ -145,6 +153,22 @@ try {
     returnByValue: true,
   });
   assert.deepEqual(pageState.result.value, { clickCount: 1, cuaCount: 1, name: "Hang" });
+
+  const scrollShot = await tab.screenshot({ scale: "css" });
+  try {
+    await tab.cua.wheel({ x: 100, y: 140, deltaY: 160, viewportId: scrollShot.viewportId, timeoutMs: 5_000 });
+    const page = await tab.evaluate(() => ({
+      visibility: (window as any).visibility,
+      wheels: (window as any).wheels,
+      scrollY,
+    }));
+    assert.deepEqual(page.visibility, ["hidden"]);
+    assert.deepEqual(page.wheels, [true]);
+    assert(page.scrollY > 0, "coordinate wheel must scroll the background document");
+    assert.equal((await browser.tabs.get(selected.id)).active, true);
+  } finally {
+    await scrollShot.dispose();
+  }
 
   await tab.navigate(`${baseUrl}/replacement`);
   let staleFailure: unknown;

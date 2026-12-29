@@ -23,11 +23,13 @@ Single-target operations are strict. Zero matches can be retried inside the dead
 
 AX refs and ElementHandles never relocate. Rust can recheck attachment, visibility, stability, geometry, hit target, and scroll state for the same node. Navigation or frame/document replacement returns stale rather than resolving a similar element.
 
-## Active input surface
+## Background input
 
-The tab in every action call is still explicit; AB never silently substitutes whichever tab happens to be selected. For pointer, keyboard, focus, and form-input operations, the Rust Browser Owner serializes access to headed Chrome's single reliable physical-input surface and activates that exact target immediately before dispatch. This makes an Agent action on a background tab behave like an action on the page it deliberately selected, while reads, observations, resource streams, popup discovery, navigation, uploads, DOM invocation, and DOM-only selection remain independently scheduled by target.
+AB sends input to the named tab's CDP session. AX refs, Locators, ElementHandles and CUA leave Chrome's tab selection alone. Element focus is local to the page. Clicks send press and release at the checked point. Call `hover()` explicitly when a page requires a preceding hover.
 
-Activation is an action-scoped rendering/input responsibility, not evidence that the action's business result succeeded. The clicked page may itself navigate, open a popup, or lose focus; verify the resulting browser/application fact normally.
+Chrome can suspend rendering on hidden tabs. To let pending pointer input or a finite animation advance, the runtime can request a viewport capture from that tab. It discards the image immediately without saving or presenting it.
+
+Verify the resulting value, scroll position or application state. A page can consume a wheel event, require foreground interaction or open a popup that Chrome selects. Report a blocked action without switching tabs or replaying the input. Reserve `tab.activate()` for a user request to show the page.
 
 ## After the action
 

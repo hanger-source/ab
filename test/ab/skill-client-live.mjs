@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { verifyBackgroundInput } from "./background-input.mjs";
 
 const clientPath = requiredEnv("AB_SKILL_CLIENT");
 const { connect } = await import(clientPath);
@@ -229,6 +230,7 @@ try {
     assert(documentation);
     assert.equal(state.untrusted, true);
     assert.equal(documentation.untrusted, false);
+    await verifyBackgroundInput(browser);
 
     console.log(JSON.stringify({
       clientPath,

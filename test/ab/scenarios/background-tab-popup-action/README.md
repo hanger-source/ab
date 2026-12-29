@@ -18,9 +18,9 @@ does not preserve any account, site URL, label, or business workflow.
 - A bounded page probe proves that the hidden document's
   `requestAnimationFrame` does not run, rather than merely assuming the tab is
   inactive.
-- BrowserOwner acquires the one headed input surface and activates the explicit
-  source target; the action still performs visibility, stability, content-quad,
-  and hit-target checks before one trusted pointer dispatch.
+- AB opens both tabs in the background. The test explicitly activates the cover.
+  The source action checks geometry, stability and hit target and sends one
+  trusted press/release pair without a preliminary mouse move.
 - Native `target="_blank"` activation creates a cross-origin child while
   browser-level auto-attach pauses that target at startup.
 - The source action requests no post-action observation; child initialization
@@ -31,9 +31,9 @@ does not preserve any account, site URL, label, or business workflow.
 ## Invariants
 
 - Pointer stability is owned by Rust/CDP timing and does not wait for a page rAF.
-- The source is hidden when the caller starts the action; BrowserOwner makes
-  that exact target the active input surface, and the action completes inside
-  the caller's five-second deadline.
+- The source stays hidden throughout the action, including during dispatch.
+  The action completes inside the caller's five-second deadline. Chrome can
+  select the native popup independently of the source tab.
 - A normal action does not acquire file chooser interception. Chooser identity
   is covered separately by the explicit watcher resource scenario.
 - The application receives exactly one trusted activation; the runtime never

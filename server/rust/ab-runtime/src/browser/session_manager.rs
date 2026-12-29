@@ -580,7 +580,11 @@ impl SessionManager {
     pub(crate) async fn create_target(&self, url: &str) -> AbResult<String> {
         let result = self
             .client
-            .send_command("Target.createTarget", Some(json!({ "url": url })), None)
+            .send_command(
+                "Target.createTarget",
+                Some(json!({ "url": url, "background": true })),
+                None,
+            )
             .await
             .map_err(|message| session_error("target.create", message))?;
         Ok(required_string(&result, "targetId", "target.create")?.to_owned())

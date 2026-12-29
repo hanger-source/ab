@@ -41,6 +41,8 @@ const sourceServer = http.createServer((request, response) => {
         <script>
           globalThis.__pointerEvents = [];
           globalThis.__pointerStartedAt = 0;
+          globalThis.__visibility = [document.visibilityState];
+          document.addEventListener('visibilitychange', () => globalThis.__visibility.push(document.visibilityState));
           for (const type of ['mousemove', 'mousedown', 'mouseup', 'click']) {
             document.addEventListener(type, event => {
               globalThis.__pointerEvents.push({
@@ -76,7 +78,9 @@ try {
   const author = baseline.refs().find((ref) => ref.role === "link" && ref.name === "Author");
   assert(author, `author ref missing from source observation: ${baseline.text}`);
   const cover = await browser.tabs.open(`${sourceOrigin}/cover`);
+  assert.equal(cover.active, false, "opening a tab must leave it in the background");
   await cover.activate();
+  assert.equal(await cover.dev.evaluate(() => document.visibilityState), "visible");
 
   const hiddenProbe = await detail.dev.evaluate(async () => {
     let rafFired = false;
@@ -154,12 +158,16 @@ try {
   assert.deepEqual(
     pointerEvents.map(({ type, trusted }) => ({ type, trusted })),
     [
-      { type: "mousemove", trusted: true },
       { type: "mousedown", trusted: true },
       { type: "mouseup", trusted: true },
       { type: "click", trusted: true },
     ],
     "the bound AX ref must dispatch one complete trusted pointer sequence",
+  );
+  assert.deepEqual(
+    await detail.dev.evaluate(() => (globalThis as typeof globalThis & { __visibility: string[] }).__visibility),
+    ["hidden"],
+    "even a temporary source activation would interrupt the user",
   );
   const sourceStatus = await detail.playwright.getByRole("status").all();
   const status = await Promise.all(sourceStatus.map(async (item) => item.textContent()));

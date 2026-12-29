@@ -22,13 +22,13 @@ const page = `<!doctype html>
       const cell = document.querySelector('#action-cell');
       const link = document.querySelector('#edit-link');
       const activations = document.querySelector('#activations');
-      cell.addEventListener('mousemove', () => {
+      cell.addEventListener('pointerover', () => {
         link.style.transform = 'translateX(240px)';
         link.style.display = 'inline-block';
       }, { once: true });
       link.addEventListener('click', event => {
         event.preventDefault();
-        activations.value = String(Number(activations.value) + 1);
+        if (event.isTrusted) activations.value = String(Number(activations.value) + 1);
       });
     </script>
   </body>
@@ -57,6 +57,11 @@ try {
     .click();
 
   assert.match(action.dispatchMechanism, /^cdp\./);
+  assert.equal(
+    await tab.evaluate(() => document.querySelector<HTMLElement>('#edit-link')?.style.transform),
+    "translateX(240px)",
+    "the link must actually move during pointer arrival",
+  );
   assert.equal(
     await tab.getByRole("status").textContent(),
     "1",

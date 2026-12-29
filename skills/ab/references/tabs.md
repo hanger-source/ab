@@ -10,7 +10,7 @@ let tab = candidate
   : await browser.tabs.open("https://example.com/", { waitUntil: "domcontentloaded" });
 ```
 
-`tabs.open(url)` creates a tab and, by default, waits for that navigation's `domcontentloaded`. `waitUntil: "load"` waits for the load event; `"none"` deliberately returns after dispatch. `tab.goto()` uses the same options. These waits prove browser lifecycle events, not application success.
+`tabs.open(url)` creates a background tab and, by default, waits for that navigation's `domcontentloaded`. `waitUntil: "load"` waits for the load event. `"none"` returns after dispatch. `tab.goto()` uses the same options. Check application readiness separately.
 
 `Tab.id` is the Chrome target id and remains stable across navigation. Frames, documents, realms, observations, refs, element handles, screenshots, and resources have narrower identities and can become stale while the tab remains valid.
 
@@ -89,7 +89,7 @@ The same successfully presented tabs topic unlocks the lower-level Agent resourc
 - `navigate(url, { waitUntil, timeoutMs, signal })`: replaces the current document.
 - `reload(options)`: reloads the current URL.
 - `goBack(options)` / `goForward(options)`: traverse browser history.
-- `activate(options)`: make a tab visibly active.
+- `activate(options)` selects the tab and can bring Chrome forward. Use it only when the user asks to see the tab.
 - `refresh(options)`: refresh SDK metadata only; it does not reload the page.
 - `waitFor({ selector, text, state, timeoutMs, signal })`: wait for an explicit page condition.
 - `playwright.waitForURL(pattern, options)`: wait for current target URL to match a substring or `*` wildcard pattern.

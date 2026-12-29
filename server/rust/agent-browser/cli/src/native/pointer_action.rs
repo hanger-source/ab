@@ -389,11 +389,8 @@ const POINTER_ACTION_GATE_SCRIPT: &str = r#"(() => {
         if (labelActivates(hit, target)) return { status: 'done' };
         return { status: 'intercepted', blocker: preview(hit) };
     };
-    // This gate currently owns semantic mouse clicks. The preceding move is
-    // hover preparation, not proof that the later button events still target
-    // the element: page hover handlers may move or replace it before down.
-    // Keep this event set aligned with Playwright's mouse hit-target
-    // interceptor and validate the first trusted button event instead.
+    // Layout can still change after the preliminary hit test, including
+    // during pointerover. Gate the first trusted button event at dispatch.
     const events = new Set(['mousedown', 'mouseup', 'pointerdown', 'pointerup',
         'click', 'auxclick', 'dblclick', 'contextmenu']);
     const listener = event => {

@@ -30,6 +30,6 @@ const browser = await connect({
 
 External tab discovery does not attach every user tab. Acquire the exact target before page observation or mutation; disconnect detaches acquired sessions without closing user tabs or Chrome. The package does not require Playwright, an extension, a lifecycle CLI, or an API key.
 
-All clients may discover and observe shared tabs. `tabs.open()` owns a new target; `tabs.acquire()` is required before mutating an existing available target, and conflicts fail closed. Use Agent `tab.expectPopup(() => action())` or Core `watchPopups()` to arm opener-scoped popup observation before an action.
+`tabs.open()` creates an owned background tab. Acquire an existing tab with `tabs.acquire()` before mutating it. Clicking, typing and scrolling target that tab without activating it. Only call `tab.activate()` when the user requests it. Chrome can select a popup opened by the site. Use Agent `tab.expectPopup(() => action())` or Core `watchPopups()` to observe it.
 
 The repository uses Bun for development and packaging. Published consumers use Node.js 20 or newer.

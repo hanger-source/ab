@@ -26,7 +26,7 @@ Node REPL MCP 只管理 Agent 的 JavaScript cell、变量和标准 MCP 文本/�
 
 ## 安装
 
-Node.js 程序安装 SDK；macOS arm64 runtime 作为同版本 optional dependency 一起安装；Linux Skill 携带本地 Linux x64 runtime：
+Node.js 安装 SDK 时会通过 optional dependencies 一起安装当前平台的同版本 runtime，支持 macOS arm64 和 Linux x64。
 
 ```bash
 npm install @hanger-source/ab
@@ -79,7 +79,9 @@ const browser = await connect({ provider: { kind: "user" }, timeoutMs: 60_000 })
 const tabs = await browser.tabs.list();
 ```
 
-在 Chrome 144+ 中，通过 `chrome://inspect/#remote-debugging` 开启远程调试，无需重启。连接时 Chrome 可能询问是否允许调试，由用户批准。AB 自动识别当前用户的常规 Chrome 进程及其调试监听，排除 AB 专用和自定义 profile 的实例；不需要读取受保护的 profile 文件或手工提供 browser-id。未开启调试、拒绝授权或目标有歧义时，连接明确失败，不启动其他 Chrome。
+在 Chrome 144+ 中，通过 `chrome://inspect/#remote-debugging` 开启远程调试，无需重启。首次连接或更换 runtime 后，Chrome 可能会切到前台请求用户批准。AB 自动识别当前用户的常规 Chrome 进程及其调试监听，排除 AB 专用和自定义 profile 的实例。无需读取受保护的 profile 文件或手工提供 browser-id。未开启调试、拒绝授权或目标有歧义时，连接明确失败，不启动其他 Chrome。
+
+`browser.tabs.open(url)` 默认在后台新建标签页。点击、输入和滚动直接发给指定标签页，AB 不会自动切换到该页。只有用户要求展示时才调用 `tab.activate()`。操作已可见的页面仍会改变其内容，网页自己打开的弹窗也可能被 Chrome 选中。只需访问链接地址时，优先用 `tabs.open(url)`。
 
 调用方提供特定浏览器地址时使用 external：
 

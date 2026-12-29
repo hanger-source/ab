@@ -115,22 +115,23 @@ try {
   let realms = await tab.realms();
   while (
     Date.now() < deadline &&
-    (frames.length < 5 || realms.filter((realm) => realm.targetId !== tab.id).length < 2)
+    (frames.length < 5 || frames.some((frame) => !frame.url)
+      || realms.filter((realm) => realm.targetId !== tab.id).length < 2)
   ) {
     await Bun.sleep(50);
     frames = await tab.frames();
     realms = await tab.realms();
   }
 
-  if (frames.length < 5) {
+  if (frames.length < 5 || frames.some((frame) => !frame.url)) {
     const cdp = await tab.cdp();
     const targets = await cdp.send("Target.getTargets");
     await cdp.dispose();
     throw new Error(
-      `expected root plus four nested child frames, received ${frames.length}: ${JSON.stringify({ frames, realms, targets })}`,
+      `expected root plus four navigated child frames, received ${frames.length}: ${JSON.stringify({ frames, realms, targets })}`,
     );
   }
-  const crossFrame = frames.find((frame) => new URL(frame.url).pathname === "/cross");
+  const crossFrame = frames.find((frame) => frame.url === `http://localhost:${child.port}/cross`);
   if (!crossFrame) {
     throw new Error(`cross-origin frame missing: ${JSON.stringify(frames)}`);
   }

@@ -4,7 +4,7 @@ description: "Connect to the user's running Google Chrome without an address, or
 license: Apache-2.0
 metadata:
   author: hanger
-  version: "0.3.0-rc.6"
+  version: "0.3.0-rc.7"
   repository: https://github.com/hanger-source/ab
   compatibility: macOS arm64 and Linux x64, Node.js 20 or later, and Google Chrome
 ---
@@ -23,13 +23,19 @@ const browser = await connect({ provider: { kind: "user" }, timeoutMs: 60_000 })
 let tabs = await browser.tabs.list();
 ```
 
-Before connecting, tell the user that Chrome may ask them to allow remote debugging. Run this in the persistent JavaScript Tool described below, with an outer `timeout_ms` of at least `90_000`. If the cell yields, wait on that same cell; do not start another connection.
+Before connecting, tell the user that Chrome may come forward to ask them to allow remote debugging. Reuse an approved connection across actions. Run this in the persistent JavaScript Tool described below, with an outer `timeout_ms` of at least `90_000`. If the cell yields, wait on that same cell. Do not start another connection.
 
 AB selects the current user's regular Google Chrome on macOS and Linux by its actual user-data directory, including an explicit `--user-data-dir` that resolves to the default directory. AB's dedicated and other custom-directory instances are excluded. It discovers Chrome's own loopback listener and handles both Chrome's approval mode and a conventional remote-debugging server. Chrome 144+ can enable approval mode at `chrome://inspect/#remote-debugging` without restarting Chrome. An HTTP 404 from `/json/version` is expected in approval mode; it does not mean an enterprise proxy blocked Chrome.
 
 If AB reports `user_chrome_debugging_disabled`, ask the user to enable remote debugging at that Chrome page, then connect again. If Chrome displays “Allow remote debugging?”, let the user approve the pending connection. A rejection, timeout, unavailable Chrome, excluded profile, or ambiguous browser is a connection failure to report with AB's exact reason. If the error contradicts an already-running personal Chrome, report a discovery problem; do not blame its launch flags or propose restarting it from the Dock. Do not change to managed, restart Chrome, inspect protected profile files, ask for full disk access, or research WebSocket addresses. Read [bootstrap](references/bootstrap.md) for connection errors and explicit endpoint use.
 
 After connecting, list tabs and acquire only the exact target needed by the task. Discovery does not attach every user tab. Disconnecting releases acquired sessions without closing user tabs or Chrome.
+
+## Work in the background
+
+Keep the user's window and tab selection intact. `browser.tabs.open(url)` opens a background tab. Acquiring a tab, clicking, typing and scrolling all work without selecting it. Use `tab.activate()` only when the user asks to see that tab. Never bring Chrome forward to work around a timeout or a focus requirement.
+
+When the user is working in a visible tab, prefer a separate background tab for independent navigation. Actions on an already visible page still change that page. Chrome can select a popup created by the site. If you only need to visit a known link destination, open its URL in a background tab. If the task requires the actual click, preserve its semantics and check the resulting page or popup.
 
 ## Choose the browser only for browser work
 

@@ -100,7 +100,7 @@ Before the first Agent `tab.expectPopup()` or `tab.resources.popups()` call, suc
 
 `Tab.id` is the Chrome target id and remains stable across navigation. `Tab.ownership` is `"available" | "owned" | "other"` relative to the current client. Discovery and read-only observation do not acquire a target. `tabs.open()` owns the created target; `tabs.acquire()`/`tab.acquire()` atomically claim an available existing target. Mutations require `owned` server-side and fail with `target_in_use` or `target_not_acquired` rather than switching targets. A task must not close a tab it did not create unless the user explicitly asked.
 
-`Tab.active` is the activity snapshot captured when that `Tab` descriptor was returned; it is not a live selector and does not choose a later action target. `tab.activate()` only makes a tab visible. Pointer, keyboard, focus, and form-input actions already acquire the Rust Browser Owner's physical-input lease and activate the exact tab named by the call before dispatch.
+`Tab.active` records activity when the descriptor was returned. Refresh it to inspect current activity. `tabs.open()` creates a background tab. All input targets the tab named by the caller without activating it. Use `tab.activate()` only when the user asks to see that tab.
 
 ## Agent AX observation and refs
 

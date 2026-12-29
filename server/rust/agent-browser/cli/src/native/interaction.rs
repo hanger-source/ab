@@ -1250,33 +1250,9 @@ async fn dispatch_click(
         return Err("click count must be at least 1".to_string());
     }
 
-    // Move
-    if let Some(dialog_event) = dispatch_mouse_or_dialog(
-        client,
-        session_id,
-        accept_sessions,
-        &DispatchMouseEventParams {
-            event_type: "mouseMoved".to_string(),
-            x,
-            y,
-            button: None,
-            buttons: None,
-            click_count: None,
-            delta_x: None,
-            delta_y: None,
-            modifiers: None,
-        },
-    )
-    .await?
-    {
-        // No button was pressed yet, nothing to release.
-        return Ok(ClickResult {
-            dialog_opened: true,
-            dialog_event: Some(dialog_event),
-            pending_release: None,
-        });
-    }
-
+    // Press and release carry their own coordinates. A preliminary mouseMoved
+    // can wait seconds for a hidden renderer and would also trigger hover.
+    // Keep movement explicit for hover, move and drag.
     let button_value = match button {
         "right" => 2,
         "middle" => 4,

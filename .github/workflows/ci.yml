@@ -49,6 +49,13 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
+      - name: Run the checked-in Skill runtime before rebuilding it
+        run: bun run test:ab:skill-bootstrap
+
+      - name: Exercise the shipped Skill's background input in isolated Chrome
+        if: runner.os == 'Linux'
+        run: bun run test:ab --case skill-client
+
       - name: Verify source, generated artifacts, npm packages, and Skill bundle
         run: bun run verify:ci
 
