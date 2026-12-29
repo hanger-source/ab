@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
+import { createServer } from "node:http";
 import { Socket } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -90,29 +92,31 @@ async function verifyActiveOwnerRejection() {
   }
 }
 
-async function verifyDetachedSideEffectRejection() {
+async function verifyDrainingSideEffectRejection() {
   const root = requiredEnv("AB_HANDOVER_SIDE_EFFECT_ROOT");
   const runtimeDirectory = join(root, "runtime");
   const dataDirectory = join(root, "data");
   const socketPath = join(runtimeDirectory, "browser.sock");
   const oldDaemon = launchOldDaemon(runtimeDirectory, dataDirectory);
+  const server = createServer();
   let oldClient;
   let chromePid;
+  let browser;
+  let currentDaemonPid;
   try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const url = `http://127.0.0.1:${server.address().port}/handover`;
     oldClient = await RawClient.connect(socketPath, oldBuildId);
-    chromePid = oldClient.ready.chrome.pid;
+    const oldIdentity = oldClient.ready;
+    chromePid = oldIdentity.chrome.pid;
     const tab = await oldClient.request("tabs.open", { url: "about:blank" });
-    const requestId = oldClient.startRequest(
-      "tab.evaluate",
-      {
-        expression: "new Promise(resolve => setTimeout(() => resolve('done'), 3000))",
-      },
-      { tabId: tab.id },
-      5_000,
-    );
-    await oldClient.waitFor((value) =>
-      value.type === "stage" && value.requestId === requestId && value.name === "dispatched");
-    await oldClient.close();
+    // Wait for a real browser request, not the earlier RPC dispatch stage.
+    const pending = once(server, "request", { signal: AbortSignal.timeout(5_000) });
+    oldClient.startRequest("tab.navigate", { url, waitUntil: "load" }, { tabId: tab.id }, 10_000);
+    const [request, response] = await pending;
+    assert.equal(request.url, "/handover");
+    oldClient.socket.destroy();
     oldClient = null;
 
     process.env.AB_RUNTIME_DIR = runtimeDirectory;
@@ -121,17 +125,35 @@ async function verifyDetachedSideEffectRejection() {
     await assert.rejects(connect(), (error) => {
       assert(error instanceof ABError);
       assert.equal(error.kind, "daemon_version_in_use");
-      assert.equal(error.details?.activeClients, 0);
+      assert.equal(error.details?.handoverAllowed, false);
       assert.equal(error.details?.activeSideEffects, 1);
       return true;
     });
     assert.equal(oldDaemon.exitCode, null);
-    console.log(JSON.stringify({
-      stage: "detached-side-effect-rejected",
-      targetId: tab.id,
-    }));
+
+    // The daemon drains accepted operations before releasing the disconnected
+    // client's leases. Verify handover becomes possible only after the load.
+    response.end("<!doctype html><title>Finished before handover</title>");
+    const deadline = Date.now() + 5_000;
+    while (!browser) {
+      try {
+        browser = await connect({ timeoutMs: 5_000 });
+      } catch (error) {
+        if (error.kind !== "daemon_version_in_use" || Date.now() >= deadline) throw error;
+        await delay(25);
+      }
+    }
+    currentDaemonPid = await listeningPid(socketPath);
+    assert.notEqual(browser.identity.daemonId, oldIdentity.daemonId);
+    assert.equal(browser.identity.browserGeneration, oldIdentity.browserGeneration);
+    assert.equal((await browser.tabs.get(tab.id)).url, url);
+    console.log(JSON.stringify({ stage: "handover-after-navigation", targetId: tab.id }));
   } finally {
+    server.closeAllConnections();
+    server.close();
     await oldClient?.close();
+    await browser?.disconnect();
+    stopProcess(currentDaemonPid);
     stopProcess(oldDaemon.pid);
     stopProcess(chromePid);
   }
@@ -298,5 +320,5 @@ function requiredEnv(name) {
 }
 
 await verifyIdleHandover();
-await verifyDetachedSideEffectRejection();
+await verifyDrainingSideEffectRejection();
 await verifyActiveOwnerRejection();
