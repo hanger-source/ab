@@ -111,7 +111,9 @@ GitHub Actions 使用 OIDC 短期身份。每个包独立设置 [npm Trusted Pub
 
 先看 Release 日志中失败的包名与步骤。若公开包的 `npm publish` 在 PUT 时收到 `E404`，核对该包的发布权限、仓库和工作流文件名。若有维护者账号，还可以在已登录的终端用 [`npm trust list`](https://docs.npmjs.com/cli/v11/commands/npm-trust/) 查询该包。
 
-修正授权后重跑原 Release。脚本对已发布的相同版本比对 tarball 的 SHA-1。内容一致才跳过，内容不同会停止。重跑不会移动已存在版本的 dist-tag，需单独检查渠道指向。
+修正授权后重跑原 Release。脚本先比较已发布版本和本地 tarball 的 SHA-1。内容一致时跳过上传，内容不同则停止。重跑不会移动已存在版本的 dist-tag。
+
+npm 接受上传后，版本、渠道标签和压缩包可能分时生效。脚本会等待目标版本出现在指定渠道，核对完整性信息，并匿名下载压缩包与本地文件逐字节比较。每个包最多等待 15 分钟。同步超时先检查 npm 状态和渠道指向，内容不一致时立即停止。两个 runtime 都通过后才继续发布 SDK。
 
 如需由维护者本地续发，请使用原 tag 对应的 SDK 构建产物，并确认两个 `sdk/native/<平台>/bin/ab-runtime` 与该 tag 随 Skill 提交的文件逐字节一致。以下以 `rc` 渠道为例，从仓库根目录运行。
 
