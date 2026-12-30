@@ -37,13 +37,13 @@ npm install @hanger-source/ab
 
 ## 准备一个版本
 
-从干净 worktree 显式给出目标版本：
+在干净的工作区给出目标版本，先同步 workspace、SDK、两个 native 包、Cargo、Skill metadata 和协议产物。
 
 ```bash
-bun run release:prepare -- 0.3.0-alpha.1
+bun run release:prepare -- 0.3.0-alpha.1 --metadata-only
 ```
 
-这个命令同步 workspace、SDK、native、Cargo 与 Skill metadata 的版本，刷新 lockfile 和 protocol 产物，重新构建 native/SDK/Skill，并执行 CI 同级校验。它不创建 commit、tag、GitHub Release，也不发布外部内容。
+按下方双平台构建步骤生成同一版本的两个 runtime，再打包 SDK 和 Skill。运行 `bun run verify:ci` 校验发布内容。
 
 准备完成后审阅变更并提交。Git tag 必须精确等于 `v` 加仓库版本；GitHub prerelease 标记必须与版本是否包含 `alpha`、`beta` 或 `rc` 一致。
 
@@ -70,7 +70,7 @@ gh release create v0.3.0 \
   --title "AB 0.3.0"
 ```
 
-`gh release create` 创建 tag 和公开 Release；Release 的 `published` 事件随后触发 npm workflow。CI 不改写 Release 正文，也不根据构建日志伪造 changelog。若构建或发布失败，Release 页面保留失败事实，修复必须进入新 commit 和新版本，不能覆盖已经公开的 npm version。
+`gh release create` 创建 tag 和公开 Release。Release 的 `published` 事件触发 npm workflow。公开 tag 固定指向发布提交。若要修改源码或包内容，提交改动并准备新版本。若只需修正 npm 授权，按下方步骤续发原版本。
 
 ## GitHub 自动化
 
@@ -85,36 +85,60 @@ gh release create v0.3.0 \
 
 登录态网站和持久 profile 的交互试验不在公共 CI 中运行。它们需要真实用户现场，属于发布前的本地复杂场景证据，不由无登录状态的 GitHub runner 冒充。
 
-`.github/workflows/release.yml` 只在 GitHub Release 发布时运行。它检出 Release 对应 tag，重新执行完整 CI 校验，根据 SemVer 计算 npm dist-tag，然后先发布 native runtime、再发布 SDK。发布使用 npm Trusted Publishing 的 GitHub OIDC 短期身份，不在仓库保存长期 npm token。
+`.github/workflows/release.yml` 检出 Release 对应 tag，执行校验并根据 SemVer 计算 npm dist-tag。Ubuntu 先发布 Linux x64 runtime。它成功后，macOS 依次发布 arm64 runtime 和 SDK。两个 runtime 都取自该 tag 下的 `skills/ab/runtime/native/`。任一 runtime 发布失败时，SDK 发布会被跳过。
 
 Skills.sh 不需要单独的 upload workflow。公开仓库和 `skills/ab/SKILL.md` 是分发事实；真实用户通过 `skills` CLI 安装后，skills.sh 根据其公开机制发现和统计该 Skill。
 
-## 首次 npm bootstrap
+## npm 发布授权
 
-npm Trusted Publisher 只能绑定已经存在的 package，因此两个 scope package 第一次创建需要 maintainer 使用启用 2FA 的 npm 身份手工发布一次：
+GitHub Actions 使用 OIDC 短期身份。每个包独立设置 [npm Trusted Publisher](https://docs.npmjs.com/trusted-publishers/)。在下列三个包的 Settings 中分别确认 GitHub Actions 配置。
+
+- [Linux x64 runtime](https://www.npmjs.com/package/@hanger-source/ab-runtime-linux-x64/access)
+- [macOS arm64 runtime](https://www.npmjs.com/package/@hanger-source/ab-runtime-darwin-arm64/access)
+- [TypeScript SDK](https://www.npmjs.com/package/@hanger-source/ab/access)
+
+| 字段 | 值 |
+|---|---|
+| Organization or user | `hanger-source` |
+| Repository | `ab` |
+| Workflow filename | `release.yml`，只填文件名 |
+| Environment | 留空，与当前 workflow 一致 |
+| Allowed actions | 允许直接执行 `npm publish` |
+
+新增平台时，维护者首次创建包后也要为该包完成上述配置。一次手动发布只能证明当前维护者有权限。只有工作流实际发布新版本才能验证该包的 OIDC 权限。
+
+## 续发中断的版本
+
+先看 Release 日志中失败的包名与步骤。若公开包的 `npm publish` 在 PUT 时收到 `E404`，核对该包的发布权限、仓库和工作流文件名。若有维护者账号，还可以在已登录的终端用 [`npm trust list`](https://docs.npmjs.com/cli/v11/commands/npm-trust/) 查询该包。
+
+修正授权后重跑原 Release。脚本对已发布的相同版本比对 tarball 的 SHA-1。内容一致才跳过，内容不同会停止。重跑不会移动已存在版本的 dist-tag，需单独检查渠道指向。
+
+如需由维护者本地续发，请使用原 tag 对应的 SDK 构建产物，并确认两个 `sdk/native/<平台>/bin/ab-runtime` 与该 tag 随 Skill 提交的文件逐字节一致。以下以 `rc` 渠道为例，从仓库根目录运行。
 
 ```bash
-npm login --registry=https://registry.npmjs.org/
-npm publish ./sdk/native/darwin-arm64 --tag alpha
-npm publish ./sdk/ts --tag alpha
+npm login --registry=https://registry.npmjs.org/ &&
+bun run release:check &&
+node scripts/publish-package.mjs ./sdk/native/linux-x64 rc &&
+node scripts/publish-package.mjs ./sdk/native/darwin-arm64 rc &&
+node scripts/publish-package.mjs ./sdk/ts rc
 ```
 
-第一次发布后，分别在 npm package settings 中把 `hanger-source/ab` 的 `.github/workflows/release.yml` 配置为 GitHub Actions Trusted Publisher，并允许 `npm publish`。从下一个版本开始，GitHub Release 是唯一发布入口；不再配置或保留 automation token。
-
-首次 bootstrap 版本仍应创建对应 Git tag，使 npm 内容与 Skill 源码具有可追溯的同版本 revision。首次手工发布不证明后续 OIDC 链已经工作；只有下一次 GitHub Release 成功并能从 npm 正常安装，才完成自动发布闭环。
+每步成功后再继续。按 npm 提示完成本人验证。不要将本地凭据提交到仓库。
 
 ## 发布后的事实检查
 
-发布完成不是以 workflow 绿色为唯一依据。需要从公共端读取并安装：
+从工作区外的空目录检查三个包的 `rc` 都指向目标版本，然后仅安装 SDK。保持 npm 的 optional dependencies 开启。
 
 ```bash
-npm view @hanger-source/ab version dist-tags --json
-npm view @hanger-source/ab-runtime-darwin-arm64 version dist-tags --json
-npm install @hanger-source/ab@alpha
-npx skills add hanger-source/ab --skill ab
+npm view @hanger-source/ab-runtime-linux-x64@rc version --registry=https://registry.npmjs.org/
+npm view @hanger-source/ab-runtime-darwin-arm64@rc version --registry=https://registry.npmjs.org/
+npm view @hanger-source/ab@rc version optionalDependencies --json --registry=https://registry.npmjs.org/
+npm install @hanger-source/ab@rc --registry=https://registry.npmjs.org/
+platform=$(node -p 'process.platform + "-" + process.arch')
+./node_modules/@hanger-source/ab-runtime-"$platform"/bin/ab-runtime --build-id
 ```
 
-检查安装后的 SDK 能解析同版本 native runtime，Skill manifest 的 package name/version/build id 与 npm release 相同。源码检查、构建通过和 tarball dry-run 都不能替代公共 registry 与公开 GitHub source 的真实消费。
+在 macOS arm64 和 Linux x64 上分别检查 npm 自动安装的 runtime，确保其 build ID 与目标版本的 `skills/ab/runtime/manifest.json` 一致。用 `npx skills add hanger-source/ab --skill ab` 验证公开 Skill 安装。再通过安装后的客户端连接 Chrome，在独立后台页验证点击、输入和滚动。
 
 ## Linux x64 与双平台 Skill 构建
 
@@ -124,12 +148,11 @@ Skill 现在同时包含 `runtime/native/darwin-arm64/bin/ab-runtime` 与
 
 当版本或 runtime/SDK 源码改变时：
 
-1. 如需升级版本，运行 `bun run release:prepare -- <version> --metadata-only`。
+1. 按准备步骤同步目标版本。
 2. 将源码提交到构建分支，运行 **Build native Skill runtimes** GitHub Actions
    （macOS arm64 和 Ubuntu 22.04 x64）。
-3. 下载两个产物，分别将签名后的 `ab-runtime` 放到
+3. 下载两个产物，分别将 `ab-runtime` 放到
    `sdk/native/darwin-arm64/bin/` 与 `sdk/native/linux-x64/bin/`，保持可执行权限。
 4. 运行 `bun run build:sdk && bun run package:skill && bun run release:check`。
    打包脚本检查两份 runtime 与同一个 SDK、build ID 和版本一致。
-5. 提交生成的完整 Skill，再按既有 GitHub Release 流程发布。首次发布 Linux npm 包
-   时需要为 `@hanger-source/ab-runtime-linux-x64` 建立 npm 发布权限。
+5. 提交生成的完整 Skill，确认三个 npm 包的发布授权后创建 GitHub Release。
